@@ -738,9 +738,10 @@ jobs:
           DIGEST: ${{ steps.build.outputs.digest }}
           PACKAGES: ${{ needs.refresh.outputs.packages }}
         run: |
+          # gh drops the body's last line feed, so the line starts a paragraph of its own.
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body > "$RUNNER_TEMP/notes.md"
-          printf "\nImage rebuilt on %s with Debian's updates to %s: \`%s@%s\`\n" \
-            "$(date -u +%Y-%m-%d)" "$PACKAGES" "$IMAGE" "$DIGEST" >> "$RUNNER_TEMP/notes.md"
+          printf "\n\nImage rebuilt on %s with Debian's updates to %s: \`%s@%s\`\n" \
+            "$(date -u +%Y-%m-%d)" "${PACKAGES// /, }" "$IMAGE" "$DIGEST" >> "$RUNNER_TEMP/notes.md"
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/notes.md"
 {%- endraw %}
 {%- endif %}
