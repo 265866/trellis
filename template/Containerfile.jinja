@@ -5,7 +5,7 @@
 # The build stages run on the builder's own platform and cross-compile for the image's, so one
 # runner builds every architecture without emulating one; the final stage only copies files{% if image.packages %},
 # apart from the apt install, which runs on the image's platform, under QEMU for another{% endif %}.
-FROM --platform=$BUILDPLATFORM docker.io/library/rust:slim-trixie@sha256:6f14b2b4b278ec0d50aa1d69541c304ce0f95e0f6268487aa9924af1c2e9aebe AS build
+FROM --platform=$BUILDPLATFORM docker.io/library/rust:slim-trixie@sha256:391b75c3f92c9be38199a8c5b93a4e05394f1b33e288aac99f327706f918a578 AS build
 ARG BUILDARCH
 ARG TARGETARCH
 WORKDIR /src
@@ -112,7 +112,7 @@ USER 65532
 WORKDIR /home/nonroot
 {%- else %}
 
-FROM gcr.io/distroless/cc-debian13:nonroot@sha256:532c7a94f9e96ba9db75eb9388f4227751131c7cb0a411d1a8521af4096135de
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:29ee70762214fe8190cea04ef1c0a84a8365879e047ce8f911ae5a5ab2355fa2
 {%- endif %}
 LABEL org.opencontainers.image.source="https://github.com/{{ github_owner }}/{{ project_name }}" \
       org.opencontainers.image.description="{{ description | replace('\\', '\\\\') | replace('"', '\\"') | replace('$', '\\$') }}"
