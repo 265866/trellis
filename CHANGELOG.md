@@ -6,6 +6,23 @@ part lists what a project's owner must do around the update: a rule that can fla
 a setting to change, or a step to do by hand. [CONTRIBUTING.md](CONTRIBUTING.md#release-trellis)
 has the versioning rule.
 
+## v0.21.1
+
+### Added
+
+- **Debian packages in a service's image, kept current.** A new `packages` key of the `image`
+  answer, a list such as `[git, openssh-client]`, gives a service's image the programs it runs.
+  The image is then Debian 13 slim, set up as the distroless one is: the same libraries, user and
+  group 65532, `/home/nonroot` as `HOME`, `PATH`, `SSL_CERT_FILE` and working directory. apt
+  installs Debian's newest versions when the image builds, so a new `refresh-image.yml` runs the
+  release workflow on `main` every Monday. When Debian has updated a package in the latest
+  release's image, the workflow rebuilds it from the release's tag, signs it as a release does,
+  names it in the release's notes, and moves each of the release's tags that names an image the
+  release published. CI and the release build the ARM64 image under QEMU. Add packages with
+  `uvx copier update --defaults --vcs-ref=:current: --data 'image={packages: [git]}'`, repeating
+  the answer's other keys. A service without the key keeps its image and workflows; the update
+  changes only its `docs/maintaining.md`, which documents the key.
+
 ## v0.21.0
 
 ### Action required in projects
