@@ -39,6 +39,7 @@ _exclude:
   # Copier also matches these against the files of the trellis version a project updates from,
   # with that version's answers, so an answer it didn't have yet is read with a default.
   - "{% if not (kind == 'binary' and (build | default({})).setup | default(false)) %}/.github/setup-build.sh{% endif %}"
+  - "{% if not (kind == 'service' and (image | default({})).packages | default([])) %}/.github/workflows/refresh-image.yml{% endif %}"
   - "{% if kind != 'service' %}/Containerfile{% endif %}"
   - "{% if kind == 'library' %}/about.hbs{% endif %}"
   - "{% if kind == 'library' %}/about.toml{% endif %}"
@@ -298,8 +299,10 @@ image:
     it as a number, a boolean, a date or null, `workdir` is the directory the service starts in,
     `expose` lists the ports it listens on, and `files: true` copies the tree in
     `crates/<crate>/image/`, where `<crate>` is the name with `_` for `-`, onto the image's root,
-    such as a notice at `crates/<crate>/image/usr/share/doc/<name>/NOTICE`. Most services need
-    nothing.
+    such as a notice at `crates/<crate>/image/usr/share/doc/<name>/NOTICE`. `packages` lists
+    Debian packages the service runs, such as `[git]`: the image is then Debian slim, with the
+    same user, libraries and settings as the distroless one, and its release's image is rebuilt
+    every week that Debian updates its packages. Most services need nothing.
     Example: `{env: {PORT: "8080"}, workdir: /app, expose: [8080]}`.
   default: {}
   when: "{{ kind == 'service' }}"
@@ -307,8 +310,9 @@ image:
   # reads one way: `\Z`, unlike `$`, doesn't match before a last line feed. An env value must be a
   # string, since YAML reads an unquoted `0022` or `1.10` as a number and drops what was written.
   # The image's own top-level directories are refused as a workdir, as the Containerfile refuses
-  # them as files, since the copy would reset their owners and modes. Copier runs this even when it
-  # doesn't ask, so a `--data` answer can't reach another kind.
+  # them as files, since the copy would reset their owners and modes. A package takes no version,
+  # since Debian's mirrors drop a version once a newer one replaces it, and the build would fail.
+  # Copier runs this even when it doesn't ask, so a `--data` answer can't reach another kind.
   validator: >-
     {%- set ns = namespace(error='') -%}
     {%- set own = ['bin', 'boot', 'dev', 'etc', 'home', 'lib', 'lib32', 'lib64', 'libx32', 'proc', 'root', 'run', 'sbin', 'sys', 'tmp', 'var'] -%}
@@ -318,8 +322,8 @@ image:
     {%- elif image and kind != 'service' -%}
     {%- set ns.error = 'Only a service takes an `image` answer.' -%}
     {%- else -%}
-    {%- for key in image if key not in ['env', 'workdir', 'expose', 'files'] -%}
-    {%- set ns.error = '`' ~ key ~ '` is not a key it takes; use `env`, `workdir`, `expose` or `files`.' -%}
+    {%- for key in image if key not in ['env', 'workdir', 'expose', 'files', 'packages'] -%}
+    {%- set ns.error = '`' ~ key ~ '` is not a key it takes; use `env`, `workdir`, `expose`, `files` or `packages`.' -%}
     {%- endfor -%}
     {%- if 'env' in image -%}
     {%- if image.env is not mapping -%}
@@ -354,6 +358,15 @@ image:
     {%- endif -%}
     {%- if 'files' in image and image.files is not boolean -%}
     {%- set ns.error = '`files` is `true` or `false`.' -%}
+    {%- endif -%}
+    {%- if 'packages' in image -%}
+    {%- if image.packages is string or image.packages is not iterable or image.packages is mapping -%}
+    {%- set ns.error = '`packages` lists Debian packages, such as `[git, openssh-client]`.' -%}
+    {%- else -%}
+    {%- for package in image.packages if not (package is string and package | regex_search('^[a-z0-9][a-z0-9+.-]+\\Z')) -%}
+    {%- set ns.error = '`' ~ package ~ '` in `packages` is not a Debian package name, such as `git`: lowercase letters, digits and `+.-`, without a version.' -%}
+    {%- endfor -%}
+    {%- endif -%}
     {%- endif -%}
     {%- endif -%}
     {{ ns.error }}

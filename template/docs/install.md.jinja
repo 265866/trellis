@@ -93,6 +93,17 @@ Each release pushes three tags, such as these for 1.4.2:
 | `v1.4.2`, the version | That release only |
 | `1.4`, the minor version | The latest patch release of 1.4 |
 | `latest` | The latest release |
+{%- if image.packages %}
+
+{%- set refresh %}
+The image holds Debian packages: {{ image.packages | map('regex_replace', '^(.*)$', '`\\1`') | join(', ') }}. A weekly check
+rebuilds the latest release's image when Debian has updated a package in it, and moves its three
+tags to the rebuilt image, so pulling the tag again brings Debian's fixes. The release's notes name
+each rebuilt image's digest.
+{%- endset %}
+
+{{ refresh | trim | replace('\n', ' ') | wordwrap(100, break_long_words=False, break_on_hyphens=False) }}
+{%- endif %}
 {%- if visibility == 'private' %}
 
 ## Sign in to the registry

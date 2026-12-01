@@ -36,6 +36,14 @@ name: Release
 # publishes the GitHub release. A private repository's image is neither attested nor signed;
 # docs/maintaining.md says why.
 {%- endif %}
+{%- if image.packages %}
+#
+# The image's Debian packages are the newest when it builds. So when run on main, every Monday by
+# refresh-image.yml or by hand, `refresh` checks the latest release's image for Debian updates, and
+# when there are some, `image` rebuilds it from the release's tag, {{ 'attests and signs it, ' if visibility == 'public' else '' }}and moves
+# each of the release's tags that names an image the release published. A rebuilt image is signed
+# by this workflow on main, as a released one is.
+{%- endif %}
 #
 # A PR that GITHUB_TOKEN opens starts no pull_request_target workflow, so the release PR needs the
 # RELEASE_PLZ_TOKEN secret (see docs/maintaining.md) to get its rule-change status.
@@ -43,6 +51,11 @@ name: Release
 on:
   push:
     branches: [main]
+{%- endraw %}
+{%- if image.packages %}
+  workflow_dispatch:
+{%- endif %}
+{%- raw %}
 
 permissions: {}
 
@@ -53,6 +66,10 @@ jobs:
   release:
 {%- endraw %}
     name: {{ 'Release' if kind == 'library' else 'Tag' }}
+{%- if image.packages %}
+    # `release-pr` needs this job, so it doesn't run on a refresh either.
+    if: github.event_name == 'push'
+{%- endif %}
 {%- raw %}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -399,11 +416,103 @@ jobs:
           fi
 {%- endif %}
 {%- if kind == 'service' %}
+{%- set platforms = targets | map(attribute='arch') | map('extract', {'x86_64': 'linux/amd64', 'aarch64': 'linux/arm64'}) | list %}
+{%- set tag = 'needs.release.outputs.tag || needs.refresh.outputs.tag' if image.packages else 'needs.release.outputs.tag' %}
+{%- set qemu_step %}
+      # apt runs in the image, on the image's platform, so on ARM64 it runs under QEMU. Buildx
+      # finds the emulators when its builder starts, so this comes first.
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          image: docker.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+          platforms: arm64
+          cache-image: false
+{%- endset %}
+{%- if image.packages %}
+
+  # Finds whether Debian has updated a package in the latest release's image, on any architecture,
+  # without building anything. An image without apt, built before the image answer had packages,
+  # isn't rebuilt. A run on another branch does nothing, since the release's tags follow main.
+  refresh:
+    name: Check the latest release's image for Debian updates
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: read
+    env:
+      IMAGE: ghcr.io/{{ github_owner | lower }}/{{ project_name }}
+{%- raw %}
+    outputs:
+      tag: ${{ steps.check.outputs.tag }}
+      digest: ${{ steps.check.outputs.digest }}
+      packages: ${{ steps.check.outputs.packages }}
+    steps:
+{%- endraw %}
+{%- if 'aarch64' in architectures %}
+{{ qemu_step | trim('\n') }}
+{% endif %}
+{%- raw %}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+{%- endraw %}
+
+      # `shell: bash` adds pipefail to the default `bash -e`, so a failed lookup fails the step.
+      - name: Find Debian's updates to the latest release's image
+        id: check
+        shell: bash
+        env:
+          GH_TOKEN: {% raw %}${{ github.token }}{% endraw %}
+          PLATFORMS: {{ platforms | join(' ') }}
+        run: |
+          if ! tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName 2> "$RUNNER_TEMP/error"); then
+            grep --quiet 'release not found' "$RUNNER_TEMP/error" || { cat "$RUNNER_TEMP/error" >&2; exit 1; }
+            echo "::notice::There is no release to rebuild."
+            exit 0
+          fi
+          digest=$(docker buildx imagetools inspect "$IMAGE:$tag" --format '{% raw %}{{ json .Manifest }}{% endraw %}' | jq -r .digest)
+          updates=
+          for platform in $PLATFORMS; do
+            docker pull --quiet --platform "$platform" "$IMAGE@$digest" > /dev/null
+            if ! docker run --rm --platform "$platform" --entrypoint /usr/bin/apt-get "$IMAGE@$digest" --version \
+              > /dev/null 2> "$RUNNER_TEMP/error"; then
+              grep --quiet 'apt-get: no such file or directory' "$RUNNER_TEMP/error" || { cat "$RUNNER_TEMP/error" >&2; exit 1; }
+              echo "::notice::$tag's image has no apt, so it was built without packages and isn't rebuilt."
+              exit 0
+            fi
+            simulated=$(docker run --rm --platform "$platform" --user 0 --entrypoint /bin/sh "$IMAGE@$digest" \
+              -c 'apt-get update -qq && apt-get --simulate full-upgrade')
+            updates="$updates $(awk '/^Inst / { print $2 }' <<< "$simulated")"
+          done
+          updates=$(tr ' ' '\n' <<< "$updates" | sort -u | paste -s -d ' ' | sed 's/^ *//')
+          if [ -z "$updates" ]; then
+            echo "::notice::$tag's image has Debian's newest packages."
+            exit 0
+          fi
+          echo "::notice::Debian updated $updates in $tag's image, which the image job rebuilds."
+          {
+            echo "tag=$tag"
+            echo "digest=$digest"
+            echo "packages=$updates"
+          } >> "$GITHUB_OUTPUT"
+{%- endif %}
 
   image:
     name: {{ 'Build, attest and sign the image' if visibility == 'public' else 'Build and push the image' }}
+{%- if image.packages %}
+    # Builds a release's image, or rebuilds the latest release's on Debian updates that `refresh`
+    # found. Either can be skipped, so the condition checks that none failed.
+    needs: [release, refresh]
+    if: {% raw %}${{ !cancelled() && !failure() && (needs.release.outputs.tag != '' || needs.refresh.outputs.tag != '') }}{% endraw %}
+{%- else %}
     needs: release
     if: needs.release.outputs.tag != ''
+{%- endif %}
     runs-on: ubuntu-24.04
 {%- if visibility == 'public' %}
     # The attest and sign retries can wait 16 minutes in all, so the limit is 60, where a private
@@ -419,16 +528,19 @@ jobs:
 {%- endif %}
     env:
       IMAGE: ghcr.io/{{ github_owner | lower }}/{{ project_name }}
-      TAG: {% raw %}${{ needs.release.outputs.tag }}{% endraw %}
-{%- raw %}
+      TAG: {% raw %}${{ {% endraw %}{{ tag }}{% raw %} }}{% endraw %}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.release.outputs.tag }}
+          ref: {% raw %}${{ {% endraw %}{{ tag }}{% raw %} }}{% endraw %}
           persist-credentials: false
 
       # The notes are the version's section of CHANGELOG.md, which release-plz wrote.
       - name: Read the release notes
+{%- if image.packages %}
+        if: needs.refresh.outputs.tag == ''
+{%- endif %}
+{%- raw %}
         env:
           TAG: ${{ needs.release.outputs.tag }}
         run: |
@@ -458,6 +570,11 @@ jobs:
 
       - name: Write the license notices the image carries
         run: just notices
+{%- endraw %}
+{%- if image.packages and 'aarch64' in architectures %}
+{{ qemu_step }}
+{%- endif %}
+{%- raw %}
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
@@ -484,6 +601,21 @@ jobs:
           provenance: mode=max
           no-cache: true
 {%- endraw %}
+{%- if image.packages %}
+
+      # CI ran the release's image on its commit, but not with these packages, so a rebuild runs
+      # first.
+      - name: Run the rebuilt image on each architecture
+        if: needs.refresh.outputs.tag != ''
+        env:
+          DIGEST: {% raw %}${{ steps.build.outputs.digest }}{% endraw %}
+          PLATFORMS: {{ platforms | join(' ') }}
+        run: |
+          for platform in $PLATFORMS; do
+            docker pull --quiet --platform "$platform" "$IMAGE@$DIGEST" > /dev/null
+            docker run --rm --platform "$platform" "$IMAGE@$DIGEST" --version
+          done
+{%- endif %}
 {%- if visibility == 'public' %}
 {%- raw %}
 
@@ -553,8 +685,11 @@ jobs:
 {%- endraw %}
 {%- else %}
 {% endif %}
-{%- raw %}
       - name: Tag the image with its version, minor and latest
+{%- if image.packages %}
+        if: needs.refresh.outputs.tag == ''
+{%- endif %}
+{%- raw %}
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
         run: |
@@ -567,8 +702,11 @@ jobs:
 {%- if visibility == 'public' %} verify and run.
 {%- else %} run.
 {%- endif %}
-{%- raw %}
       - name: Publish the release
+{%- if image.packages %}
+        if: needs.refresh.outputs.tag == ''
+{%- endif %}
+{%- raw %}
         env:
           GH_TOKEN: ${{ github.token }}
           DIGEST: ${{ steps.build.outputs.digest }}
@@ -577,6 +715,48 @@ jobs:
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
 {%- endraw %}
             --title "{{ project_name }} ${TAG#v}" --notes-file "$RUNNER_TEMP/notes.md" --latest
+{%- if image.packages %}
+{%- raw %}
+
+      - name: Name the rebuilt image in the release's notes
+        if: needs.refresh.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          PACKAGES: ${{ needs.refresh.outputs.packages }}
+        run: |
+          # gh drops the body's last line feed, so the line starts a paragraph of its own.
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body > "$RUNNER_TEMP/notes.md"
+          printf "\n\nImage rebuilt on %s with Debian's updates to %s: \`%s@%s\`\n" \
+            "$(date -u +%Y-%m-%d)" "${PACKAGES// /, }" "$IMAGE" "$DIGEST" >> "$RUNNER_TEMP/notes.md"
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/notes.md"
+
+      # A tag moves only while it names an image this release published, the one this rebuild
+      # replaces or one its notes name, so a newer release's tag stays. The notes name the rebuilt
+      # image first, so a rerun after a failed move moves the tags left behind.
+      # `shell: bash` adds pipefail, so a tag lookup the registry fails fails the step.
+      - name: Move the release's tags to the rebuilt image
+        if: needs.refresh.outputs.tag != ''
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          REPLACED: ${{ needs.refresh.outputs.digest }}
+        run: |
+          published=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body \
+            | grep --only-matching --extended-regexp '@sha256:[0-9a-f]{64}' | cut -c 2-)
+          published="$published"$'\n'"$REPLACED"
+          version=${TAG#v}
+          for tag in "$TAG" "${version%.*}" latest; do
+            current=$(docker buildx imagetools inspect "$IMAGE:$tag" --format '{{ json .Manifest }}' | jq -r .digest)
+            if [ "$current" != "$DIGEST" ] && grep --quiet --line-regexp --fixed-strings -- "$current" <<< "$published"; then
+              docker buildx imagetools create "$IMAGE@$DIGEST" --tag "$IMAGE:$tag"
+            elif [ "$current" != "$DIGEST" ]; then
+              echo "::notice::$IMAGE:$tag names $current, which this release didn't publish, so it stays."
+            fi
+          done
+{%- endraw %}
+{%- endif %}
 {%- endif %}
 {%- raw %}
 
