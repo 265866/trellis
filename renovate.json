@@ -106,6 +106,13 @@
       "groupName": "runner images"
     },
     {
+      "description": "QEMU's binfmt image moves in this repository's CI and in the template's workflows together.",
+      "matchPackageNames": [
+        "docker.io/tonistiigi/binfmt"
+      ],
+      "groupName": "QEMU binfmt image"
+    },
+    {
       "description": "The crates `just dependencies` adds move together. `just pins` fails until template/dylint.toml.jinja names the new version of each trusted macro crate, which is the cue to read what its macros write.",
       "matchFileNames": [
         "tests/dependencies/setup.sh"
@@ -153,6 +160,19 @@
       ],
       "depNameTemplate": "bun",
       "datasourceTemplate": "npm"
+    },
+    {
+      "customType": "regex",
+      "description": "QEMU's binfmt image, which docker/setup-qemu-action takes as an input that the github-actions manager doesn't read.",
+      "managerFilePatterns": [
+        "/^template/\\.github/workflows/[^/]+\\.jinja$/",
+        "/^\\.github/workflows/ci\\.yml$/"
+      ],
+      "matchStrings": [
+        "image: *(?<depName>docker\\.io/tonistiigi/binfmt):(?<currentValue>qemu-v[0-9][\\w.-]*)@(?<currentDigest>sha256:[a-f0-9]{64})"
+      ],
+      "datasourceTemplate": "docker",
+      "versioningTemplate": "regex:^qemu-v(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)$"
     },
     {
       "customType": "regex",
