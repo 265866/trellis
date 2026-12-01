@@ -3,7 +3,8 @@
 # the license notices under target/ first; `just image` and the workflows run it.
 #
 # The build stages run on the builder's own platform and cross-compile for the image's, so one
-# runner builds every architecture without emulating one; the final stage only copies files.
+# runner builds every architecture without emulating one; the final stage only copies files{% if image.packages %},
+# apart from the apt install, which runs on the image's platform, under QEMU for another{% endif %}.
 FROM --platform=$BUILDPLATFORM docker.io/library/rust:slim-trixie@sha256:6f14b2b4b278ec0d50aa1d69541c304ce0f95e0f6268487aa9924af1c2e9aebe AS build
 ARG BUILDARCH
 ARG TARGETARCH
@@ -21,10 +22,10 @@ RUN if [ "$TARGETARCH" != "$BUILDARCH" ]; then \
     fi
 COPY . .
 {%- if image.files %}
-# The image's files are data, so the program the image runs stays the checked binary: none may be
-# a link or an ELF file, or land where the base image keeps its own files and directories, which
-# the copy would replace or give root's owner and mode, such as /usr/lib or /tmp. /usr/share and a
-# directory of the project's own, such as /app, are open to them.
+# The image's files are data, so they add no program to the image: none may be a link or an ELF
+# file, or land where the base image keeps its own files and directories, which the copy would
+# replace or give root's owner and mode, such as /usr/lib or /tmp. /usr/share and a directory of
+# the project's own, such as /app, are open to them.
 RUN files=crates/{{ crate_name }}/image; \
     if [ ! -d "$files" ]; then \
       echo "error: the image answer sets files: true, but $files doesn't exist" >&2; exit 1; \
@@ -62,8 +63,8 @@ RUN case "$TARGETARCH" in \
 RUN install -D --mode=644 --target-directory=/licenses target/THIRD-PARTY-LICENSES.html{% if web_ui %} target/THIRD-PARTY-LICENSES-WEB.txt{% endif %}{{ {'MIT': ' LICENSE', 'MIT OR Apache-2.0': ' LICENSE-MIT LICENSE-APACHE'}.get(license, '') }}
 {%- if image.files or image.workdir %}
 # What the image adds, from the image answer, gets the same treatment: readable by all and
-# writable by none but root, the working directory included. No file is executable, so all that
-# runs is the checked binary.
+# writable by none but root, the working directory included. No file is executable, so none of
+# them runs.
 RUN mkdir -p /files{{ image.workdir or '' }}{% if image.files %} && cp -R crates/{{ crate_name }}/image/. /files/ \
       && find /files -type f -exec chmod a-x {} +{% endif %} && chmod -R u+rwX,go+rX,go-w /files
 {%- endif %}
@@ -87,7 +88,32 @@ RUN if [ ! -f bun.lock ]; then \
 RUN bun run build
 {%- endif %}
 
+{%- if image.packages %}
+
+# The image answer's packages need apt, so the image is Debian slim, set up as distroless's
+# cc-debian13:nonroot is: its libraries, certificates, time zones and MIME types, its nonroot user
+# and group 65532 with an empty /home/nonroot that only that user can enter, and its environment
+# and working directory. A binary that runs on one runs the same on the other. The packages are
+# Debian's newest when the image builds, so the release workflow rebuilds the latest release's
+# image when Debian updates them.
+FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+RUN export DEBIAN_FRONTEND=noninteractive \
+    && apt-get update \
+    && apt-get full-upgrade --yes \
+    && apt-get install --yes --no-install-recommends ca-certificates libgomp1 libssl3t64 libstdc++6 \
+      media-types netbase tzdata tzdata-legacy {{ image.packages | join(' ') }} \
+    && rm -rf /var/lib/apt/lists/* /var/cache/apt/archives/*.deb \
+    && groupadd --gid 65532 nonroot \
+    && useradd --uid 65532 --gid 65532 --comment nonroot --home-dir /home/nonroot --no-create-home \
+      --shell /sbin/nologin nonroot \
+    && install --directory --mode=700 --owner=65532 --group=65532 /home/nonroot
+ENV SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
+USER 65532
+WORKDIR /home/nonroot
+{%- else %}
+
 FROM gcr.io/distroless/cc-debian13:nonroot@sha256:532c7a94f9e96ba9db75eb9388f4227751131c7cb0a411d1a8521af4096135de
+{%- endif %}
 LABEL org.opencontainers.image.source="https://github.com/{{ github_owner }}/{{ project_name }}" \
       org.opencontainers.image.description="{{ description | replace('\\', '\\\\') | replace('"', '\\"') | replace('$', '\\$') }}"
 {%- if license != 'none' %} \

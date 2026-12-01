@@ -182,6 +182,11 @@ that architecture's base image, and CI's `Run the image` jobs start each on its 
 Don't trust a local `podman build --platform` for another architecture: `Containerfile` pins each
 base image by the digest of its index of architectures, and Podman can take the copy it already
 pulled for this machine's architecture, so the image holds the wrong architecture's layers.
+{%- if image.packages and 'aarch64' in architectures %}
+The image's apt install runs on the image's architecture, so CI and the release build the ARM64
+image under QEMU, and `docker buildx build --platform linux/arm64` on an x86-64 machine needs
+QEMU's binfmt handlers too.
+{%- endif %}
 {%- endif %}
 
 ## Code
