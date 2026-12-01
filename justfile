@@ -1870,11 +1870,12 @@ checker-install:
     echo "just install-policy replaced a stale checker and its record, and skipped only the pinned one."
 
 # A generated service's CI builds the image for every architecture on an x86-64 runner, as its
-# release does, cross-compiling for the others. CI's `Service image` jobs build the arm64 one here
-# and run it on an ARM64 runner. `archive` is an absolute path.
+# release does, cross-compiling for the others, and running a packages image's apt install under
+# QEMU. CI's `Service image` jobs build the arm64 ones here and run them on an ARM64 runner.
+# `archive` is an absolute path, and `image` the service's `image` answer.
 #
 # Generates a service and writes its image for one platform, such as `linux/arm64`, to `archive`.
-service-image platform archive:
+service-image platform archive $image="{}":
     #!/usr/bin/env bash
     set -euo pipefail
     trellis="{{ justfile_directory() }}"
@@ -1886,6 +1887,7 @@ service-image platform archive:
       --data "description=A demo service that trellis generates for its tests." \
       --data kind=service \
       --data trellis_path="$trellis" \
+      --data "image=$image" \
       "$trellis" "$project"
     cd "$project"
     just notices

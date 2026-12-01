@@ -394,7 +394,8 @@ jobs:
         run: cargo run --locked --release --manifest-path tests/musl-c/Cargo.toml --target "$TARGET"
 
   # A generated service's CI and release build its arm64 image on an x86-64 runner, cross-compiling
-  # it. This builds one the same way, and `service-image-run` starts it on ARM64.
+  # it, and running a packages image's apt install under QEMU. This builds one of each the same way,
+  # and `service-image-run` starts them on ARM64.
   service-image:
     name: Service image for ARM64
     runs-on: ubuntu-24.04
@@ -413,12 +414,24 @@ jobs:
 
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        with:
+          image: docker.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+          platforms: arm64
+          cache-image: false
+
       - run: just service-image linux/arm64 "$RUNNER_TEMP/image-aarch64.tar"
+
+      - name: Build the image of a service with packages
+        run: |
+          just service-image linux/arm64 "$RUNNER_TEMP/image-packages-aarch64.tar" '{packages: [git]}'
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: service-image
-          path: ${{ runner.temp }}/image-aarch64.tar
+          path: |
+            ${{ runner.temp }}/image-aarch64.tar
+            ${{ runner.temp }}/image-packages-aarch64.tar
           retention-days: 1
           if-no-files-found: error
 
@@ -436,6 +449,12 @@ jobs:
         run: |
           docker load --input image-aarch64.tar
           docker run --rm demo-service:ci --version
+
+      - name: Run the packages image and its git
+        run: |
+          docker load --input image-packages-aarch64.tar
+          docker run --rm demo-service:ci --version
+          docker run --rm --entrypoint git demo-service:ci --version
 
   # Branch protection requires this job instead of each job by name, so `needs` lists every other
   # job but `release`, which runs after it, and a new job goes there rather than into branch
