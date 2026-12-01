@@ -1267,9 +1267,12 @@ build-extras:
 # user and its own /tmp and /home/nonroot, give that user read access to the files and execute
 # access to none, and keep trellis's license file over one the files hold at its path. Without
 # the files, or with a file in a directory the base image has, the build must fail and say why.
-# A working directory without files must be root's. The answer's checks must refuse the values
-# that would break or change the Containerfile, and a service with the default answer must get
-# none of it.
+# A working directory without files must be root's. A service with packages must get an image set
+# up as the distroless base is, with the same user, environment, passwd and group entries, home
+# directory and /tmp, whose user runs the packages' programs; its workflows must build the ARM64
+# image under QEMU and rebuild the latest release's image weekly. The answer's checks must refuse
+# the values that would break or change the Containerfile, and a service with the default answer
+# must get none of it: it stays distroless, with no schedule and no QEMU.
 #
 # Checks what a service's `image` answer adds to its image.
 image-extras:
@@ -1317,6 +1320,12 @@ image-extras:
     {expose: ["8080\n"]}|in `expose` is not a port
     {expose: [65536]}|in `expose` is not a port
     {files: "yes"}|`files` is `true` or `false`
+    {packages: git}|`packages` lists Debian packages
+    {packages: ["git=1:2.47.3-0+deb13u1"]}|in `packages` is not a Debian package name
+    {packages: [Git]}|in `packages` is not a Debian package name
+    {packages: ["git\n"]}|in `packages` is not a Debian package name
+    {packages: ["git; rm"]}|in `packages` is not a Debian package name
+    {packages: [git, git]}|Name each package in `packages` once
     {user: app}|`user` is not a key it takes
     EOF
     if refusal=$(uv tool run copier@9.19.1 copy --quiet --defaults --vcs-ref HEAD --data project_name=demo-binary \
@@ -1358,9 +1367,34 @@ image-extras:
     grep --quiet '^    timeout-minutes: 45$' <<< "$image_job" || fail "a private service's image job doesn't stop at 45 minutes"
     rm -rf "$out/private"
     final_stage=$(awk '/^FROM / { stage = "" } { stage = stage $0 "\n" } END { printf "%s", stage }' "$out/default/Containerfile")
-    if grep --quiet --extended-regexp '^(WORKDIR|EXPOSE|ENV) |/files/' <<< "$final_stage"; then
+    if grep --quiet --extended-regexp '^(WORKDIR|EXPOSE|ENV|RUN|USER) |/files/|debian:trixie' <<< "$final_stage"; then
       fail "a service with the default image answer got image extras: $final_stage"
     fi
+    grep --quiet '^FROM gcr.io/distroless/cc-debian13:nonroot@sha256:' <<< "$final_stage" || fail "a service without packages isn't distroless"
+    # Without packages, nothing runs on a schedule, and nothing emulates another architecture.
+    if grep --quiet --extended-regexp 'schedule:|workflow_dispatch:|refresh|setup-qemu-action' \
+      "$out/default/.github/workflows/release.yml" "$out/default/.github/workflows/ci.yml"; then
+      fail "a service without packages got the weekly rebuild or QEMU"
+    fi
+    # With packages, the release workflow also runs weekly and by hand, its release job only on a
+    # push, and the image job on a push's release or on a rebuild `refresh` found. Both workflows
+    # build the ARM64 image under QEMU, and an x86-64 only service emulates nothing.
+    generate "$out/packages" --data 'image={packages: [git, openssh-client]}'
+    release="$out/packages/.github/workflows/release.yml"
+    grep --quiet --extended-regexp '^ +media-types netbase tzdata tzdata-legacy git openssh-client \\$' "$out/packages/Containerfile" \
+      || fail "the image doesn't install the answer's packages: $(cat "$out/packages/Containerfile")"
+    for expected in '^    - cron: "17 6 \* \* 1"$' '^  workflow_dispatch:$' '^  refresh:$' \
+      "^    if: github.event_name == 'push'$" "^    if: github.event_name != 'push'$" '^    needs: \[release, refresh\]$' \
+      'name: Move the release.s tags to the rebuilt image' 'name: Run the rebuilt image on each architecture'; do
+      grep --quiet --extended-regexp -- "$expected" "$release" || fail "the release workflow with packages lacks $expected"
+    done
+    [ "$(grep --count 'uses: docker/setup-qemu-action@' "$release")" -eq 2 ] || fail "the release workflow's refresh and image jobs don't both set up QEMU"
+    grep --quiet 'uses: docker/setup-qemu-action@' "$out/packages/.github/workflows/ci.yml" || fail "CI doesn't build the ARM64 image under QEMU"
+    generate "$out/packages-x86" --data 'architectures=[x86_64]' --data 'image={packages: [git]}'
+    if grep --quiet 'setup-qemu-action' "$out/packages-x86/.github/workflows/"*.yml; then
+      fail "an x86-64 only service with packages sets up QEMU"
+    fi
+    rm -rf "$out/packages-x86"
     if ! command -v docker > /dev/null; then
       echo "image-extras checked the answer, but builds no image without Docker."
       exit 0
@@ -1374,6 +1408,31 @@ image-extras:
     docker rm "$container" > /dev/null
     grep --quiet --extended-regexp '^drwxr-xr-x (root/root|0/0) .* srv/app/$' "$out/workdir.txt" \
       || fail "the working directory isn't root's and 0755: $(cat "$out/workdir.txt")"
+    # The packages image is set up as the distroless base is: the same user and environment, the
+    # same passwd and group entries, home directory and /tmp. It runs the packages' programs as
+    # that user, and the service.
+    (cd "$out/packages" && git init --quiet --initial-branch main && just notices && docker build --quiet --file Containerfile --tag demo-service:packages . > /dev/null)
+    distroless=$(sed -n 's/^FROM \(gcr\.io\/distroless\/[^ ]*\)$/\1/p' "$out/default/Containerfile")
+    docker pull --quiet "$distroless" > /dev/null
+    # Prints what of an image's setup the packages image must share with distroless.
+    setup() {
+      local container
+      docker image inspect --format '{{{{ .Config.User }} {{{{ .Config.WorkingDir }} {{{{ json .Config.Env }}' "$1"
+      container=$(docker create "$1" /x)
+      docker cp "$container:/etc/passwd" - | tar --extract --to-stdout | grep '^nonroot:'
+      docker cp "$container:/etc/group" - | tar --extract --to-stdout | grep '^nonroot:'
+      docker export "$container" | tar --list --verbose --numeric-owner | grep --extended-regexp ' (home/nonroot|tmp)/$' \
+        | awk '{ print $1, $2, $NF }' | sort
+      docker rm "$container" > /dev/null
+    }
+    setup "$distroless" > "$out/distroless.txt"
+    setup demo-service:packages > "$out/packages.txt"
+    diff "$out/distroless.txt" "$out/packages.txt" || fail "the packages image isn't set up as $distroless is"
+    run=$(docker run --rm --entrypoint /bin/sh demo-service:packages -c 'id -u; id -g; echo "$HOME"; pwd; git --version; ssh -V 2>&1')
+    for expected in '^65532$' '^/home/nonroot$' '^git version ' '^OpenSSH_'; do
+      grep --quiet --extended-regexp -- "$expected" <<< "$run" || fail "the packages image's user doesn't see $expected: $run"
+    done
+    docker run --rm demo-service:packages --version
     project="$out/demo-service"
     generate "$project" --data 'image={env: {HOST: 0.0.0.0, PORT: "8740", QUOTED: "a \"b\" $HOME \\ c"}, workdir: /app, expose: [8740, 9000/udp], files: true}'
     cd "$project"
