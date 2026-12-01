@@ -569,6 +569,15 @@ An update leaves them alone.
   version once a newer one replaces it, and a package name that Debian doesn't have fails the
   image's build, not the answer. apt runs on the image's own architecture, so CI and the release
   build an ARM64 image under QEMU.
+
+  So that a release's image gets Debian's security fixes between releases, the release workflow
+  then also runs every Monday at 06:17 UTC, and from **Run workflow** on its page. It checks the
+  latest release's image for Debian updates on each architecture. When there are some, it rebuilds
+  the image from the release's tag, runs it, attests and signs it in a public repository, and
+  moves each of the release's tags, `vX.Y.Z`, `X.Y` and `latest`, that still names the image the
+  rebuild replaces. A line in the release's notes names the rebuilt image's digest and the packages
+  Debian updated. Only the latest release is rebuilt. GitHub turns off a scheduled workflow after
+  60 days without activity in a public repository; turn it back on from the workflow's page.
 {%- endif %}
 
 - **Deploy kit.** Keep the scripts and units that install and run it on a host in

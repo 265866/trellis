@@ -54,6 +54,12 @@ A tag such as `latest` or `1.4` can move to another image after you check it; a 
 {%- else %} Run that digest to get that release
 exactly. A tag such as `latest` or `1.4` can move to another image; a digest can't.
 {%- endif %}
+{%- if image.packages %}
+
+When Debian updates a package in the latest release's image, the release workflow rebuilds it
+from the release's tag{{ ', signs it the same way' if visibility == 'public' else '' }} and adds a line to the release's notes that names the
+rebuilt image's digest. Take the newest line's digest.
+{%- endif %}
 {%- if visibility == 'public' %}
 
 ## Check the signature
