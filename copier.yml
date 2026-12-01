@@ -39,6 +39,7 @@ _exclude:
   # Copier also matches these against the files of the trellis version a project updates from,
   # with that version's answers, so an answer it didn't have yet is read with a default.
   - "{% if not (kind == 'binary' and (build | default({})).setup | default(false)) %}/.github/setup-build.sh{% endif %}"
+  - "{% if not (kind == 'service' and (image | default({})).packages | default([])) %}/.github/workflows/refresh-image.yml{% endif %}"
   - "{% if kind != 'service' %}/Containerfile{% endif %}"
   - "{% if kind == 'library' %}/about.hbs{% endif %}"
   - "{% if kind == 'library' %}/about.toml{% endif %}"
@@ -365,9 +366,6 @@ image:
     {%- for package in image.packages if not (package is string and package | regex_search('^[a-z0-9][a-z0-9+.-]+\\Z')) -%}
     {%- set ns.error = '`' ~ package ~ '` in `packages` is not a Debian package name, such as `git`: lowercase letters, digits and `+.-`, without a version.' -%}
     {%- endfor -%}
-    {%- if not ns.error and image.packages | unique | list | length != image.packages | length -%}
-    {%- set ns.error = 'Name each package in `packages` once.' -%}
-    {%- endif -%}
     {%- endif -%}
     {%- endif -%}
     {%- endif -%}

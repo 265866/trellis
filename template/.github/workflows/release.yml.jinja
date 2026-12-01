@@ -38,11 +38,11 @@ name: Release
 {%- endif %}
 {%- if image.packages %}
 #
-# The image's Debian packages are the newest when it builds, so every Monday, or when run by hand,
-# `refresh` checks the latest release's image for Debian updates, and when there are some, `image`
-# rebuilds it from the release's tag, {{ 'attests and signs it, ' if visibility == 'public' else '' }}and moves each of the release's
-# tags that still names the image it replaces. It runs here, on main, so a rebuilt image is signed
-# by the same workflow as a released one.
+# The image's Debian packages are the newest when it builds. So when run on main, every Monday by
+# refresh-image.yml or by hand, `refresh` checks the latest release's image for Debian updates, and
+# when there are some, `image` rebuilds it from the release's tag, {{ 'attests and signs it, ' if visibility == 'public' else '' }}and moves
+# each of the release's tags that names an image the release published. A rebuilt image is signed
+# by this workflow on main, as a released one is.
 {%- endif %}
 #
 # A PR that GITHUB_TOKEN opens starts no pull_request_target workflow, so the release PR needs the
@@ -53,8 +53,6 @@ on:
     branches: [main]
 {%- endraw %}
 {%- if image.packages %}
-  schedule:
-    - cron: "17 6 * * 1"
   workflow_dispatch:
 {%- endif %}
 {%- raw %}
@@ -69,7 +67,7 @@ jobs:
 {%- endraw %}
     name: {{ 'Release' if kind == 'library' else 'Tag' }}
 {%- if image.packages %}
-    # `release-pr` needs this job, so it doesn't run on the schedule either.
+    # `release-pr` needs this job, so it doesn't run on a refresh either.
     if: github.event_name == 'push'
 {%- endif %}
 {%- raw %}
@@ -432,10 +430,10 @@ jobs:
 
   # Finds whether Debian has updated a package in the latest release's image, on any architecture,
   # without building anything. An image without apt, built before the image answer had packages,
-  # isn't rebuilt.
+  # isn't rebuilt. A run on another branch does nothing, since the release's tags follow main.
   refresh:
     name: Check the latest release's image for Debian updates
-    if: github.event_name != 'push'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
@@ -713,24 +711,6 @@ jobs:
 {%- if image.packages %}
 {%- raw %}
 
-      # A tag moves only while it still names the image this rebuild replaces, so a release, or
-      # another rebuild, that moved it since keeps it.
-      - name: Move the release's tags to the rebuilt image
-        if: needs.refresh.outputs.tag != ''
-        env:
-          DIGEST: ${{ steps.build.outputs.digest }}
-          REPLACED: ${{ needs.refresh.outputs.digest }}
-        run: |
-          version=${TAG#v}
-          for tag in "$TAG" "${version%.*}" latest; do
-            current=$(docker buildx imagetools inspect "$IMAGE:$tag" --format '{{ json .Manifest }}' | jq -r .digest) || current=
-            if [ "$current" = "$REPLACED" ]; then
-              docker buildx imagetools create "$IMAGE@$DIGEST" --tag "$IMAGE:$tag"
-            else
-              echo "::notice::$IMAGE:$tag names ${current:-no image}, not the one this rebuild replaces, so it stays."
-            fi
-          done
-
       - name: Name the rebuilt image in the release's notes
         if: needs.refresh.outputs.tag != ''
         env:
@@ -743,6 +723,30 @@ jobs:
           printf "\n\nImage rebuilt on %s with Debian's updates to %s: \`%s@%s\`\n" \
             "$(date -u +%Y-%m-%d)" "${PACKAGES// /, }" "$IMAGE" "$DIGEST" >> "$RUNNER_TEMP/notes.md"
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes-file "$RUNNER_TEMP/notes.md"
+
+      # A tag moves only while it names an image this release published, the one this rebuild
+      # replaces or one its notes name, so a newer release's tag stays. The notes name the rebuilt
+      # image first, so a rerun after a failed move moves the tags left behind.
+      - name: Move the release's tags to the rebuilt image
+        if: needs.refresh.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          REPLACED: ${{ needs.refresh.outputs.digest }}
+        run: |
+          published=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json body --jq .body \
+            | grep --only-matching --extended-regexp '@sha256:[0-9a-f]{64}' | cut -c 2-)
+          published="$published"$'\n'"$REPLACED"
+          version=${TAG#v}
+          for tag in "$TAG" "${version%.*}" latest; do
+            current=$(docker buildx imagetools inspect "$IMAGE:$tag" --format '{{ json .Manifest }}' | jq -r .digest) || current=
+            if [ -n "$current" ] && [ "$current" != "$DIGEST" ] \
+              && grep --quiet --line-regexp --fixed-strings -- "$current" <<< "$published"; then
+              docker buildx imagetools create "$IMAGE@$DIGEST" --tag "$IMAGE:$tag"
+            elif [ "$current" != "$DIGEST" ]; then
+              echo "::notice::$IMAGE:$tag names ${current:-no image}, which this release didn't publish, so it stays."
+            fi
+          done
 {%- endraw %}
 {%- endif %}
 {%- endif %}

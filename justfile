@@ -1325,7 +1325,6 @@ image-extras:
     {packages: [Git]}|in `packages` is not a Debian package name
     {packages: ["git\n"]}|in `packages` is not a Debian package name
     {packages: ["git; rm"]}|in `packages` is not a Debian package name
-    {packages: [git, git]}|Name each package in `packages` once
     {user: app}|`user` is not a key it takes
     EOF
     if refusal=$(uv tool run copier@9.19.1 copy --quiet --defaults --vcs-ref HEAD --data project_name=demo-binary \
@@ -1372,22 +1371,33 @@ image-extras:
     fi
     grep --quiet '^FROM gcr.io/distroless/cc-debian13:nonroot@sha256:' <<< "$final_stage" || fail "a service without packages isn't distroless"
     # Without packages, nothing runs on a schedule, and nothing emulates another architecture.
-    if grep --quiet --extended-regexp 'schedule:|workflow_dispatch:|refresh|setup-qemu-action' \
-      "$out/default/.github/workflows/release.yml" "$out/default/.github/workflows/ci.yml"; then
+    if [ -e "$out/default/.github/workflows/refresh-image.yml" ] \
+      || grep --quiet --extended-regexp 'schedule:|workflow_dispatch:|refresh|setup-qemu-action' \
+        "$out/default/.github/workflows/release.yml" "$out/default/.github/workflows/ci.yml"; then
       fail "a service without packages got the weekly rebuild or QEMU"
     fi
-    # With packages, the release workflow also runs weekly and by hand, its release job only on a
-    # push, and the image job on a push's release or on a rebuild `refresh` found. Both workflows
-    # build the ARM64 image under QEMU, and an x86-64 only service emulates nothing.
+    # With packages, refresh-image.yml runs the release workflow on main weekly, and only the
+    # schedule lives there, so GitHub turning it off for inactivity never stops a release. The
+    # release workflow's release job runs only on a push, its refresh only when run on main, and
+    # its image job on a push's release or on a rebuild `refresh` found. Both workflows build the
+    # ARM64 image under QEMU, and an x86-64 only service emulates nothing.
     generate "$out/packages" --data 'image={packages: [git, openssh-client]}'
     release="$out/packages/.github/workflows/release.yml"
     grep --quiet --extended-regexp '^ +media-types netbase tzdata tzdata-legacy git openssh-client \\$' "$out/packages/Containerfile" \
       || fail "the image doesn't install the answer's packages: $(cat "$out/packages/Containerfile")"
-    for expected in '^    - cron: "17 6 \* \* 1"$' '^  workflow_dispatch:$' '^  refresh:$' \
-      "^    if: github.event_name == 'push'$" "^    if: github.event_name != 'push'$" '^    needs: \[release, refresh\]$' \
+    refresh="$out/packages/.github/workflows/refresh-image.yml"
+    for expected in '^    - cron: "17 6 \* \* 1"$' '^        run: gh workflow run release.yml --repo "\$GITHUB_REPOSITORY" --ref main$'; do
+      grep --quiet --extended-regexp -- "$expected" "$refresh" || fail "refresh-image.yml lacks $expected"
+    done
+    ! grep --quiet 'schedule:' "$release" || fail "the release workflow runs on a schedule, which GitHub can turn off"
+    for expected in '^  workflow_dispatch:$' '^  refresh:$' "^    if: github.event_name == 'push'$" \
+      "^    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'$" '^    needs: \[release, refresh\]$' \
       'name: Move the release.s tags to the rebuilt image' 'name: Run the rebuilt image on each architecture'; do
       grep --quiet --extended-regexp -- "$expected" "$release" || fail "the release workflow with packages lacks $expected"
     done
+    notes=$(grep --line-number --max-count 1 'name: Name the rebuilt image' "$release" | cut -d: -f1)
+    moved=$(grep --line-number --max-count 1 'name: Move the release.s tags' "$release" | cut -d: -f1)
+    [ "$notes" -lt "$moved" ] || fail "the release workflow moves the tags before the notes name the rebuilt image"
     [ "$(grep --count 'uses: docker/setup-qemu-action@' "$release")" -eq 2 ] || fail "the release workflow's refresh and image jobs don't both set up QEMU"
     grep --quiet 'uses: docker/setup-qemu-action@' "$out/packages/.github/workflows/ci.yml" || fail "CI doesn't build the ARM64 image under QEMU"
     generate "$out/packages-x86" --data 'architectures=[x86_64]' --data 'image={packages: [git]}'
