@@ -1270,9 +1270,10 @@ build-extras:
 # A working directory without files must be root's. A service with packages must get an image set
 # up as the distroless base is, with the same user, environment, passwd and group entries, home
 # directory and /tmp, whose user runs the packages' programs; its workflows must build the ARM64
-# image under QEMU and rebuild the latest release's image weekly. The answer's checks must refuse
-# the values that would break or change the Containerfile, and a service with the default answer
-# must get none of it: it stays distroless, with no schedule and no QEMU.
+# image under QEMU and rebuild the latest release's image weekly, and the rebuild's own steps must
+# pass tests/image-refresh/run.sh. The answer's checks must refuse the values that would break or
+# change the Containerfile, and a service with the default answer must get none of it: it stays
+# distroless, with no schedule and no QEMU.
 #
 # Checks what a service's `image` answer adds to its image.
 image-extras:
@@ -1398,12 +1399,14 @@ image-extras:
     notes=$(grep --line-number --max-count 1 'name: Name the rebuilt image' "$release" | cut -d: -f1)
     moved=$(grep --line-number --max-count 1 'name: Move the release.s tags' "$release" | cut -d: -f1)
     [ "$notes" -lt "$moved" ] || fail "the release workflow moves the tags before the notes name the rebuilt image"
+    bash "$trellis/tests/image-refresh/run.sh" "$release" "x86_64 aarch64"
     [ "$(grep --count 'uses: docker/setup-qemu-action@' "$release")" -eq 2 ] || fail "the release workflow's refresh and image jobs don't both set up QEMU"
     grep --quiet 'uses: docker/setup-qemu-action@' "$out/packages/.github/workflows/ci.yml" || fail "CI doesn't build the ARM64 image under QEMU"
     generate "$out/packages-x86" --data 'architectures=[x86_64]' --data 'image={packages: [git]}'
     if grep --quiet 'setup-qemu-action' "$out/packages-x86/.github/workflows/"*.yml; then
       fail "an x86-64 only service with packages sets up QEMU"
     fi
+    bash "$trellis/tests/image-refresh/run.sh" "$out/packages-x86/.github/workflows/release.yml" x86_64
     rm -rf "$out/packages-x86"
     if ! command -v docker > /dev/null; then
       echo "image-extras checked the answer, but builds no image without Docker."

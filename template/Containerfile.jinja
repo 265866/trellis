@@ -43,7 +43,7 @@ RUN files=crates/{{ crate_name }}/image; \
     link=$(find "$files" -type l -print -quit); \
     if [ -n "$link" ]; then echo "error: $link is a link; the image's files must be files" >&2; exit 1; fi; \
     find "$files" -type f -exec sh -c 'head -c 4 "$1" | grep -q "^.ELF"' sh {} \; -print > /tmp/elf; \
-    if [ -s /tmp/elf ]; then echo "error: $(head -n 1 /tmp/elf) is an ELF program or library; the image runs only the checked binary" >&2; exit 1; fi
+    if [ -s /tmp/elf ]; then echo "error: $(head -n 1 /tmp/elf) is an ELF program or library; {% if image.packages %}the image's files are data, and a program the service runs comes from a Debian package in the image answer's packages{% else %}the image runs only the checked binary{% endif %}" >&2; exit 1; fi
 {%- endif %}
 RUN case "$TARGETARCH" in \
       amd64) arch=x86_64 ;; \

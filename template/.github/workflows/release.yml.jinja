@@ -419,7 +419,8 @@ jobs:
 {%- set platforms = targets | map(attribute='arch') | map('extract', {'x86_64': 'linux/amd64', 'aarch64': 'linux/arm64'}) | list %}
 {%- set tag = 'needs.release.outputs.tag || needs.refresh.outputs.tag' if image.packages else 'needs.release.outputs.tag' %}
 {%- set qemu_step %}
-      # apt runs in the image, on the image's platform, so on ARM64 it runs under QEMU.
+      # apt runs in the image, on the image's platform, so on ARM64 it runs under QEMU. Buildx
+      # finds the emulators when its builder starts, so this comes first.
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         with:
           image: docker.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
@@ -447,6 +448,11 @@ jobs:
       digest: ${{ steps.check.outputs.digest }}
       packages: ${{ steps.check.outputs.packages }}
     steps:
+{%- endraw %}
+{%- if 'aarch64' in architectures %}
+{{ qemu_step | trim('\n') }}
+{% endif %}
+{%- raw %}
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -455,12 +461,11 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
 {%- endraw %}
-{%- if 'aarch64' in architectures %}
-{{ qemu_step }}
-{%- endif %}
 
+      # `shell: bash` adds pipefail to the default `bash -e`, so a failed lookup fails the step.
       - name: Find Debian's updates to the latest release's image
         id: check
+        shell: bash
         env:
           GH_TOKEN: {% raw %}${{ github.token }}{% endraw %}
           PLATFORMS: {{ platforms | join(' ') }}
@@ -474,7 +479,9 @@ jobs:
           updates=
           for platform in $PLATFORMS; do
             docker pull --quiet --platform "$platform" "$IMAGE@$digest" > /dev/null
-            if ! docker run --rm --platform "$platform" --entrypoint /usr/bin/apt-get "$IMAGE@$digest" --version > /dev/null 2>&1; then
+            if ! docker run --rm --platform "$platform" --entrypoint /usr/bin/apt-get "$IMAGE@$digest" --version \
+              > /dev/null 2> "$RUNNER_TEMP/error"; then
+              grep --quiet 'apt-get: no such file or directory' "$RUNNER_TEMP/error" || { cat "$RUNNER_TEMP/error" >&2; exit 1; }
               echo "::notice::$tag's image has no apt, so it was built without packages and isn't rebuilt."
               exit 0
             fi
@@ -563,13 +570,13 @@ jobs:
 
       - name: Write the license notices the image carries
         run: just notices
-
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 {%- endraw %}
 {%- if image.packages and 'aarch64' in architectures %}
 {{ qemu_step }}
 {%- endif %}
 {%- raw %}
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -727,8 +734,10 @@ jobs:
       # A tag moves only while it names an image this release published, the one this rebuild
       # replaces or one its notes name, so a newer release's tag stays. The notes name the rebuilt
       # image first, so a rerun after a failed move moves the tags left behind.
+      # `shell: bash` adds pipefail, so a tag lookup the registry fails fails the step.
       - name: Move the release's tags to the rebuilt image
         if: needs.refresh.outputs.tag != ''
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           DIGEST: ${{ steps.build.outputs.digest }}
@@ -739,12 +748,11 @@ jobs:
           published="$published"$'\n'"$REPLACED"
           version=${TAG#v}
           for tag in "$TAG" "${version%.*}" latest; do
-            current=$(docker buildx imagetools inspect "$IMAGE:$tag" --format '{{ json .Manifest }}' | jq -r .digest) || current=
-            if [ -n "$current" ] && [ "$current" != "$DIGEST" ] \
-              && grep --quiet --line-regexp --fixed-strings -- "$current" <<< "$published"; then
+            current=$(docker buildx imagetools inspect "$IMAGE:$tag" --format '{{ json .Manifest }}' | jq -r .digest)
+            if [ "$current" != "$DIGEST" ] && grep --quiet --line-regexp --fixed-strings -- "$current" <<< "$published"; then
               docker buildx imagetools create "$IMAGE@$DIGEST" --tag "$IMAGE:$tag"
             elif [ "$current" != "$DIGEST" ]; then
-              echo "::notice::$IMAGE:$tag names ${current:-no image}, which this release didn't publish, so it stays."
+              echo "::notice::$IMAGE:$tag names $current, which this release didn't publish, so it stays."
             fi
           done
 {%- endraw %}
