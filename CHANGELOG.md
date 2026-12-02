@@ -6,6 +6,21 @@ part lists what a project's owner must do around the update: a rule that can fla
 a setting to change, or a step to do by hand. [CONTRIBUTING.md](CONTRIBUTING.md#release-trellis)
 has the versioning rule.
 
+## v0.21.2
+
+### Fixed
+
+- **`just web-notices` accepts license ids in any case.** The SPDX specification matches license
+  ids without regard to case, so a package whose `package.json` states `"license": "apache-2.0"`,
+  as `@pierre/diffs` does, is now read as `Apache-2.0`. The rest stays strict: `Apache 2.0`,
+  `MIT/ISC` and deprecated ids such as `GPL-2.0` are still refused, and the ids in `about.toml` and
+  `web-licenses.toml` still need their exact case.
+- **`just web-notices` reads packages only where an installer puts them.** A `node_modules` inside
+  a package's own files, such as the `dist/node_modules` that `@pierre/diffs` ships, is part of
+  that package, under its license, and no longer fails the check with "holds files but no
+  package.json". Packages are read from the project's `node_modules`, the `node_modules` directly
+  in each package, and Bun's `.bun` store, whose unreadable folders are now an error.
+
 ## v0.21.1
 
 ### Added
