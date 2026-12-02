@@ -71,7 +71,7 @@ jobs:
     if: github.event_name == 'push'
 {%- endif %}
 {%- raw %}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
       contents: write
@@ -297,7 +297,7 @@ jobs:
     name: {{ 'Attest and publish' if visibility == 'public' else 'Publish' }}
 {%- raw %}
     needs: [release, build]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
 {%- endraw %}
 {%- if visibility == 'public' %}
     # The attest retries can wait four minutes, so the limit is 20, where a private repository,
@@ -435,7 +435,7 @@ jobs:
   refresh:
     name: Check the latest release's image for Debian updates
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
       contents: read
@@ -513,7 +513,7 @@ jobs:
     needs: release
     if: needs.release.outputs.tag != ''
 {%- endif %}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
 {%- if visibility == 'public' %}
     # The attest and sign retries can wait 16 minutes in all, so the limit is 60, where a private
     # repository, which runs neither, has 45.
@@ -763,7 +763,7 @@ jobs:
   release-pr:
     name: Update the release PR
     needs: release
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
       contents: write
