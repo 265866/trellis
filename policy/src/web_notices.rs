@@ -4,6 +4,7 @@
 use std::collections::HashSet;
 use std::fmt::{self, Display, Formatter};
 use std::fs;
+use std::io::ErrorKind;
 use std::path::Path;
 
 use crate::npm_package::{NpmPackage, NpmPackageDirectory};
@@ -51,28 +52,39 @@ enum EntryKind {
 /// What a directory under `node_modules` is to the directories in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Parent {
-    /// A `node_modules` directory: each directory in it is a package, or a scope.
+    /// A `node_modules` directory an installer writes: each directory in it is a package, or a
+    /// scope, apart from `.bun`.
     NodeModules,
     /// A scope such as `@scope` in a `node_modules` directory: each directory in it is a package.
     Scope,
-    /// Any other directory.
-    Other,
+    /// A package's place: only its `node_modules` holds other packages.
+    Package,
+    /// Bun's `.bun` store in a `node_modules` directory: each directory in it holds one package
+    /// version, and its `node_modules` holds links to the packages in the store.
+    BunStore,
+    /// A directory in Bun's store, such as `.bun/a@1.0.0`: only its `node_modules` holds packages.
+    BunEntry,
 }
 
 impl WebNotices {
     /// Finds every package installed under `node_modules`, without following symbolic links.
     ///
-    /// A package's place is `node_modules/<name>` or `node_modules/@scope/<name>`, at any depth,
-    /// where `<name>` doesn't start with `.`, as no npm package's name does. A directory there
-    /// that holds a `package.json` is a package, named by the `name` that file states. That covers
-    /// Bun's hoisted layout, with packages nested in other packages' `node_modules`, and its
-    /// isolated one, which installs each package in
-    /// `node_modules/.bun/<name>@<version>/node_modules/<name>` and links it into the
-    /// `node_modules` that use it. A link in a package's place counts only when it leads to
-    /// another package's place the walk reaches, where the package is read; a link to anywhere
-    /// else, such as a `link:` or `file:` dependency outside `node_modules`, is unidentified, and
-    /// so is a directory that holds files but no `package.json`. An empty directory is skipped,
-    /// and so are `.bin` and `.cache` in a `node_modules`.
+    /// A package's place is `<name>` or `@scope/<name>` in a `node_modules` directory that an
+    /// installer writes, where `<name>` doesn't start with `.`, as no npm package's name does.
+    /// Those are `node_modules` itself, the `node_modules` directly in a package's place, which is
+    /// Bun's hoisted layout, and the `node_modules` of each directory in `node_modules/.bun`,
+    /// which is its isolated layout: each package in
+    /// `node_modules/.bun/<name>@<version>/node_modules/<name>`, linked into the `node_modules`
+    /// that use it, and `node_modules/.bun/node_modules` holds links to them too. A
+    /// `node_modules` deeper in a package's own files, such as `<name>/dist/node_modules`, is part
+    /// of that package, under its license. A directory in a
+    /// package's place that holds a `package.json` is a package, named by the `name` that file
+    /// states. A link in a package's place counts only when it leads to another package's place
+    /// the walk reaches, where the package is read; a link to anywhere else, such as a `link:` or
+    /// `file:` dependency outside `node_modules`, is unidentified, and so is a directory that
+    /// holds files but no `package.json`. An empty directory is skipped, and so are the other
+    /// directories whose names start with `.`, `.bin` and `.cache` among them, in a
+    /// `node_modules`.
     ///
     /// # Errors
     ///
@@ -89,29 +101,48 @@ impl WebNotices {
         let mut links = Vec::new();
         let mut directories = vec![(node_modules.to_owned(), Parent::NodeModules)];
         while let Some((directory, parent)) = directories.pop() {
+            if parent == Parent::Package || parent == Parent::BunEntry {
+                let nested = directory.join("node_modules");
+                match fs::symlink_metadata(&nested) {
+                    Ok(metadata) if metadata.is_dir() => {
+                        directories.push((nested, Parent::NodeModules));
+                    }
+                    Ok(_) => {}
+                    Err(error) if error.kind() == ErrorKind::NotFound => {}
+                    Err(source) => {
+                        return Err(PolicyError::Read {
+                            path: nested,
+                            source,
+                        });
+                    }
+                }
+                continue;
+            }
             for Entry { name, kind } in sorted_entries(&directory)? {
                 let path = directory.join(&name);
-                let is_place = match (parent, name.as_str()) {
-                    (Parent::NodeModules, ".bin" | ".cache") => continue,
+                let child = match (parent, name.as_str()) {
+                    (Parent::NodeModules, ".bun") if kind == EntryKind::Directory => {
+                        Parent::BunStore
+                    }
                     (Parent::NodeModules | Parent::Scope, hidden) if hidden.starts_with('.') => {
-                        false
+                        continue;
                     }
                     (Parent::NodeModules, scope)
                         if scope.starts_with('@') && kind == EntryKind::Directory =>
                     {
-                        directories.push((path, Parent::Scope));
-                        continue;
+                        Parent::Scope
                     }
-                    (Parent::NodeModules | Parent::Scope, _) => true,
-                    (Parent::Other, _) => false,
+                    (Parent::BunStore, "node_modules") => Parent::NodeModules,
+                    (Parent::BunStore, _) => Parent::BunEntry,
+                    _ => Parent::Package,
                 };
                 if kind == EntryKind::Link {
-                    if is_place {
+                    if child == Parent::Package {
                         links.push(path);
                     }
                     continue;
                 }
-                if is_place {
+                if child == Parent::Package {
                     if let Ok(relative) = path.strip_prefix(node_modules) {
                         places.insert(root.join(relative));
                     }
@@ -123,12 +154,7 @@ impl WebNotices {
                         NpmPackageDirectory::Package(package) => packages.push(package),
                     }
                 }
-                let kind = if name == "node_modules" {
-                    Parent::NodeModules
-                } else {
-                    Parent::Other
-                };
-                directories.push((path, kind));
+                directories.push((path, child));
             }
         }
         for link in links {

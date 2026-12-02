@@ -3,6 +3,7 @@
 
 use std::path::Path;
 
+use spdx::identifiers::{EXCEPTIONS, LICENSES};
 use spdx::{Expression, Licensee, ParseMode};
 use toml::Value;
 
@@ -69,16 +70,19 @@ impl AcceptedLicenses {
 
     /// Judges the SPDX license expression `expression`.
     ///
-    /// The expression is parsed in the `spdx` crate's strict mode, which fails closed: license
-    /// ids are case-sensitive and must be current SPDX ids, so `mit`, `GPL-2.0`, `BSD`,
-    /// `Apache 2.0` and `MIT/ISC` don't parse, while `(MIT OR Apache-2.0)` does. Then, as
+    /// License and exception ids match without regard to case, as the SPDX specification says, so
+    /// each is first respelled as the SPDX license list spells it: `apache-2.0` reads as
+    /// `Apache-2.0`. The expression is then parsed in the `spdx` crate's strict mode, which fails
+    /// closed: ids must be current SPDX ids, so `GPL-2.0`, `BSD`, `Apache 2.0` and `MIT/ISC` don't
+    /// parse, while `(MIT OR apache-2.0)` does. Then, as
     /// cargo-about judges a crate, it is accepted when accepted licenses alone satisfy it, an id
     /// with a trailing `+` satisfied by that version or a later one. An expression with a `WITH`
     /// exception anywhere is [`LicenseVerdict::Exception`], and one that doesn't parse is
     /// [`LicenseVerdict::Unreadable`].
     #[must_use]
     pub fn judge(&self, expression: &str) -> LicenseVerdict {
-        let Ok(parsed) = Expression::parse_mode(expression, ParseMode::STRICT) else {
+        let Ok(parsed) = Expression::parse_mode(&official_case(expression), ParseMode::STRICT)
+        else {
             return LicenseVerdict::Unreadable;
         };
         if parsed
@@ -124,6 +128,30 @@ impl AcceptedLicenses {
     }
 }
 
+/// `expression` with each word that is an SPDX license or exception id in another case spelled as
+/// the SPDX license list spells it. A word is a run of the characters the `spdx` crate's lexer
+/// reads as one term: ASCII letters and digits, `-`, `.` and `:`. Other words, operators and
+/// `LicenseRef-` ids included, are left as they are.
+fn official_case(expression: &str) -> String {
+    let is_word = |character: char| character.is_ascii_alphanumeric() || "-.:".contains(character);
+    let mut respelled = String::with_capacity(expression.len());
+    for piece in expression.split_inclusive(|character| !is_word(character)) {
+        let word = piece.trim_end_matches(|character| !is_word(character));
+        respelled.push_str(official_id(word).unwrap_or(word));
+        respelled.push_str(&piece[word.len()..]);
+    }
+    respelled
+}
+
+/// The SPDX license or exception id that `word` spells in any case, as the list spells it.
+fn official_id(word: &str) -> Option<&'static str> {
+    LICENSES
+        .iter()
+        .map(|license| license.name)
+        .chain(EXCEPTIONS.iter().map(|exception| exception.name))
+        .find(|name| name.eq_ignore_ascii_case(word))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -164,6 +192,13 @@ mod tests {
                 "Apache-2.0+",
                 "(Apache-2.0+ OR GPL-2.0-only)AND MIT",
                 "MIT or ISC",
+                "mit",
+                "Mit",
+                "MIT OR isc",
+                "apache-2.0",
+                "APACHE-2.0 or mit",
+                "(bsd-3-clause AND Mit) OR gpl-3.0-ONLY",
+                "apache-2.0+",
             ],
             LicenseVerdict::Accepted,
         );
@@ -179,6 +214,8 @@ mod tests {
                 "MIT AND (GPL-3.0-only OR MPL-2.0)",
                 "GPL-2.0-or-later",
                 "LicenseRef-proprietary",
+                "gpl-3.0-only",
+                "mit AND gpl-3.0-only",
             ],
             LicenseVerdict::NotAccepted,
         );
@@ -191,6 +228,7 @@ mod tests {
                 "Apache-2.0 WITH LLVM-exception",
                 "MIT OR (Apache-2.0 WITH LLVM-exception)",
                 "GPL-2.0-only WITH Classpath-exception-2.0 AND MIT",
+                "apache-2.0 with llvm-exception",
             ],
             LicenseVerdict::Exception,
         );
@@ -202,15 +240,19 @@ mod tests {
             &[
                 "",
                 "   ",
-                "mit",
-                "Mit",
-                "MIT OR isc",
                 "MIT/ISC",
+                "mit/isc",
                 "MIT, ISC",
                 "GPL-2.0",
                 "GPL-2.0+",
+                "gpl-2.0",
+                "Gpl-2.0+",
                 "BSD",
                 "Apache 2.0",
+                "apache 2.0",
+                "apache",
+                "licenseref-proprietary",
+                "MIT AnD ISC",
                 "UNLICENSED",
                 "MIT OR UNLICENSED",
                 "SEE LICENSE IN LICENSE.md",
