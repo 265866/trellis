@@ -696,8 +696,8 @@ fn malformed_license_fields_are_refused() {
         "1.0.0",
         "{\"url\": \"https://example.com\"}",
     );
-    let unreadable = "which isn't a strict SPDX expression: current license ids, in their exact \
-                      case, joined with AND, OR and parentheses.";
+    let unreadable = "which isn't a strict SPDX expression: current license ids joined with AND, \
+                      OR and parentheses.";
     install.run().assert_reports(
         1,
         &[
@@ -738,6 +738,21 @@ fn expressions_with_or_and_parentheses_and_plus_are_accepted() {
     install
         .run()
         .assert_reports(0, &["of 5 npm package(s) under node_modules"]);
+}
+
+#[test]
+fn license_ids_in_another_case_are_accepted_and_written_as_stated() {
+    let install = Install::new();
+    install.package("node_modules/lower", "lower", "1.0.0", "\"apache-2.0\"");
+    install.package("node_modules/mixed", "mixed", "1.0.0", "\"mit OR Isc\"");
+    install
+        .run()
+        .assert_reports(0, &["of 2 npm package(s) under node_modules"]);
+    assert_eq!(
+        install.entries(),
+        ["lower 1.0.0: apache-2.0", "mixed 1.0.0: mit OR Isc"],
+        "the notices state each license as its package.json does"
+    );
 }
 
 #[test]
@@ -784,8 +799,8 @@ fn every_package_whose_license_isnt_accepted_fails_and_nothing_is_written() {
              exceptions, so drop the package, or ask the trellis owner to support this one.",
             &format!(
                 "error: private 1.0.0 in node_modules/private has the license `UNLICENSED`, which \
-                 isn't a strict SPDX expression: current license ids, in their exact case, \
-                 joined with AND, OR and parentheses. {drop}"
+                 isn't a strict SPDX expression: current license ids joined with AND, OR and \
+                 parentheses. {drop}"
             ),
             "error: see 1.0.0 in node_modules/see has the license `SEE LICENSE IN LICENSE.md`",
             &format!(

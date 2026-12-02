@@ -422,7 +422,7 @@ fn refusal(
         LicenseVerdict::Unreadable => Some(Refusal {
             problem: format!(
                 "has the license `{license}`, which isn't a strict SPDX expression: current \
-                 license ids, in their exact case, joined with AND, OR and parentheses"
+                 license ids joined with AND, OR and parentheses"
             ),
             fix: drop_it,
         }),

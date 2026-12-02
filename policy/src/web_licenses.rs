@@ -298,7 +298,8 @@ mod tests {
             ),
             ("OFL-1.1 AND GPL-3.0-only", LicenseVerdict::NotAccepted),
             ("OFL-1.1 WITH LLVM-exception", LicenseVerdict::Exception),
-            ("ofl-1.1", LicenseVerdict::Unreadable),
+            ("ofl-1.1 and mit", LicenseVerdict::Accepted),
+            ("OFL 1.1", LicenseVerdict::Unreadable),
         ] {
             assert_eq!(
                 judge(&licenses, "mixed", expression),
