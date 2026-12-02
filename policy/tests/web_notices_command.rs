@@ -460,6 +460,35 @@ fn the_isolated_layout_lists_each_package_once_without_following_links() {
 }
 
 #[test]
+fn a_link_in_the_store_s_node_modules_must_lead_to_a_package_place() {
+    let install = Install::new();
+    install.package(
+        "node_modules/.bun/a@1.0.0/node_modules/a",
+        "a",
+        "1.0.0",
+        "\"MIT\"",
+    );
+    install.link(
+        "node_modules/.bun/a@1.0.0/node_modules/a",
+        "node_modules/.bun/node_modules/a",
+    );
+    install.package("outside/gpl", "gpl", "1.0.0", "\"GPL-3.0-only\"");
+    install.link("outside/gpl", "node_modules/.bun/node_modules/gpl");
+    let run = install.run();
+    run.assert_reports(
+        1,
+        &[
+            "error: node_modules/.bun/node_modules/gpl is a link to ",
+            "1 of 2 npm package(s) under node_modules can't be accepted",
+        ],
+    );
+    assert!(
+        !run.stdout.contains(".bun/node_modules/a "),
+        "a link to a package's place in the store passes: {run:#?}"
+    );
+}
+
+#[test]
 fn a_link_in_a_package_place_must_lead_to_another_package_place() {
     let install = Install::new();
     install.package("node_modules/a", "a", "1.0.0", "\"MIT\"");
@@ -564,6 +593,48 @@ fn only_a_package_json_where_an_installer_places_a_package_counts() {
         install.entries(),
         ["a 1.0.0: MIT"],
         "only the package at a package's path counts"
+    );
+}
+
+#[test]
+fn a_node_modules_in_a_package_s_own_files_is_part_of_the_package() {
+    let install = Install::new();
+    for root in [
+        "node_modules",
+        "node_modules/.bun/@pierre+diffs@1.7.2/node_modules",
+    ] {
+        let package = format!("{root}/@pierre/diffs");
+        install.package(&package, "@pierre/diffs", "1.7.2", "\"apache-2.0\"");
+        install.write(&format!("{package}/LICENSE.md"), "Apache License\n");
+        for types in [
+            "hast@3.0.4/node_modules/@types/hast",
+            "unist@3.0.3/node_modules/@types/unist",
+        ] {
+            install.write(
+                &format!("{package}/dist/node_modules/.pnpm/@types_{types}/index.d.ts"),
+                "export {};\n",
+            );
+        }
+        install.package(
+            &format!("{package}/dist/node_modules/gpl"),
+            "gpl",
+            "1.0.0",
+            "\"GPL-3.0-only\"",
+        );
+        install.package(
+            &format!("{package}/node_modules/@types/hast"),
+            "@types/hast",
+            "3.0.4",
+            "\"MIT\"",
+        );
+    }
+    install
+        .run()
+        .assert_reports(0, &["of 2 npm package(s) under node_modules"]);
+    assert_eq!(
+        install.entries(),
+        ["@pierre/diffs 1.7.2: apache-2.0", "@types/hast 3.0.4: MIT"],
+        "each layout reads the package and its own node_modules, not its dist/node_modules"
     );
 }
 
@@ -980,14 +1051,41 @@ fn a_directory_name_that_isnt_utf8_is_a_read_error() {
     let install = Install::new();
     install.package("node_modules/a", "a", "1.0.0", "\"MIT\"");
     let name = OsStr::from_bytes(b"b\xff");
-    fs::create_dir(install.path("node_modules/a").join(name))
+    fs::create_dir_all(install.path("node_modules/a/node_modules").join(name))
         .expect("the directory should be created");
     install.run().assert_reports(
         2,
         &[
-            "error: node_modules/a/b\u{fffd}: the name isn't UTF-8, so the packages in it can't \
-             be named",
+            "error: node_modules/a/node_modules/b\u{fffd}: the name isn't UTF-8, so the packages \
+             in it can't be named",
         ],
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn a_store_entry_that_cant_be_searched_is_a_read_error() {
+    use std::fs::Permissions;
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let install = Install::new();
+    install.package(
+        "node_modules/.bun/gpl@1.0.0/node_modules/gpl",
+        "gpl",
+        "1.0.0",
+        "\"GPL-3.0-only\"",
+    );
+    let entry = install.path("node_modules/.bun/gpl@1.0.0");
+    let set_mode = |mode| {
+        fs::set_permissions(&entry, Permissions::from_mode(mode))
+            .expect("the permissions should be set");
+    };
+    set_mode(0o644);
+    let run = install.run();
+    set_mode(0o755);
+    run.assert_reports(
+        2,
+        &["error: couldn't read node_modules/.bun/gpl@1.0.0/node_modules: "],
     );
 }
 
