@@ -35,6 +35,11 @@ impl Interface {
             .find(|(known, _)| *known == name)
             .map(|(_, interface)| *interface)
     }
+
+    /// Whether a person sees it on a screen they can capture: `web`, `desktop` or `terminal`.
+    pub(crate) const fn has_screens(self) -> bool {
+        matches!(self, Self::Web | Self::Desktop | Self::Terminal)
+    }
 }
 
 #[cfg(test)]
@@ -60,5 +65,15 @@ mod tests {
             None,
             "an unknown name parses to none"
         );
+    }
+
+    #[test]
+    fn only_web_desktop_and_terminal_have_screens() {
+        let with_screens: Vec<&str> = Interface::ALL
+            .iter()
+            .filter(|(_, interface)| interface.has_screens())
+            .map(|(name, _)| *name)
+            .collect();
+        assert_eq!(with_screens, ["web", "desktop", "terminal"]);
     }
 }

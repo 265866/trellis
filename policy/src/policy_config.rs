@@ -34,13 +34,16 @@ pub(crate) struct PolicyConfig {
     /// What a person who uses the project sees, the primary interface first, or `None` if the key
     /// is missing (`readme`).
     interfaces: Option<Vec<Interface>>,
+    /// Why the readme of a project with a `web`, `desktop` or `terminal` interface shows no
+    /// picture, or `None` if it must show one (`no_readme_picture`).
+    no_readme_picture: Option<String>,
     /// Each restricted package, by its key, mapped to its pattern and the members that may reach
     /// it (`restricted_crates`).
     restricted_crates: BTreeMap<String, RestrictedCrate>,
 }
 
 /// The keys of `[workspace.metadata.policy]`.
-const KEYS: [&str; 8] = [
+const KEYS: [&str; 9] = [
     "build_script_crates",
     "proc_macro_crates",
     "internal_dependencies",
@@ -48,6 +51,7 @@ const KEYS: [&str; 8] = [
     "docs_files",
     "readme_sections",
     "interfaces",
+    "no_readme_picture",
     "restricted_crates",
 ];
 
@@ -74,6 +78,7 @@ impl PolicyConfig {
                     config.readme_sections = Some(strings(key, value, "headings")?);
                 }
                 "interfaces" => config.interfaces = Some(interfaces(key, value)?),
+                "no_readme_picture" => config.no_readme_picture = Some(reason(key, value)?),
                 "restricted_crates" => config.restricted_crates = restricted_crates(key, value)?,
                 _ => {
                     return Err(PolicyError::Config(format!(
@@ -120,6 +125,11 @@ impl PolicyConfig {
     /// `interfaces` isn't set.
     pub(crate) fn interfaces(&self) -> Option<&[Interface]> {
         self.interfaces.as_deref()
+    }
+
+    /// Why the readme shows no picture, or `None` if `no_readme_picture` isn't set.
+    pub(crate) fn no_readme_picture(&self) -> Option<&str> {
+        self.no_readme_picture.as_deref()
     }
 
     /// Each restricted package's key, mapped to its pattern and the members that may reach it.
@@ -223,6 +233,17 @@ fn relative_paths(key: &str, value: &Value) -> Result<Vec<String>, PolicyError> 
         }
     }
     Ok(paths)
+}
+
+/// The reason in `value`, the setting `key`, which must be a string with words in it.
+fn reason(key: &str, value: &Value) -> Result<String, PolicyError> {
+    match value.as_str().map(str::trim) {
+        Some(reason) if !reason.is_empty() => Ok(reason.to_owned()),
+        _ => Err(PolicyError::Config(format!(
+            "`{key}` must be the reason, as a string, such as `{key} = \"The web UI is one \
+             settings page; the sample shows what the service does.\"`"
+        ))),
+    }
 }
 
 /// The interfaces in `value`, the setting `key`, which must be a non-empty array of the names
@@ -545,6 +566,43 @@ mod tests {
                 .contains("`interfaces` must be an array of interface names"),
             "a string where a list belongs should fail: {error}"
         );
+    }
+
+    #[test]
+    fn no_readme_picture_is_read_and_stays_unset_when_missing() {
+        let set = config(
+            "[workspace.metadata.policy]\ninterfaces = [\"service\", \"web\"]\n\
+             no_readme_picture = \" The web UI is one settings page. \"\n",
+        )
+        .unwrap();
+        assert_eq!(
+            set.no_readme_picture(),
+            Some("The web UI is one settings page."),
+            "the reason should be read, trimmed"
+        );
+        let unset = config("[workspace.metadata.policy]\ninterfaces = [\"web\"]\n").unwrap();
+        assert_eq!(
+            unset.no_readme_picture(),
+            None,
+            "a missing key stays unset, so the readme needs its picture"
+        );
+    }
+
+    #[test]
+    fn no_readme_picture_without_a_reason_fails() {
+        for value in ["\"\"", "\"  \"", "true", "[\"one page\"]"] {
+            let error = config(&format!(
+                "[workspace.metadata.policy]\ninterfaces = [\"web\"]\n\
+                 no_readme_picture = {value}\n"
+            ))
+            .unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains("`no_readme_picture` must be the reason, as a string"),
+                "{value} gives no reason, so it should fail: {error}"
+            );
+        }
     }
 
     #[test]

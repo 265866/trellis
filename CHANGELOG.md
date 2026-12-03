@@ -6,6 +6,29 @@ part lists what a project's owner must do around the update: a rule that can fla
 a setting to change, or a step to do by hand. [CONTRIBUTING.md](CONTRIBUTING.md#release-trellis)
 has the versioning rule.
 
+## v0.22.0
+
+### Action required in projects
+
+- **A README needs its picture when any interface has screens, or a reason it has none.** The
+  `readme` rule asked for a picture before the README's first `##` only when the first entry of
+  `interfaces` was `web`, `desktop` or `terminal`. It now asks whenever `interfaces` lists one of
+  them, so a service with a web UI, `interfaces = ["service", "web"]`, needs one too. `just policy`
+  notes a missing picture and `just policy-release` fails on it, so the next release pull request
+  fails until the README has an image before its first `##` linked to its screenshots, such as
+  `[![The dashboard, with invented data](docs/screenshots/dashboard.png)](docs/usage.md#screenshots)`,
+  or `[workspace.metadata.policy]` in `Cargo.toml` sets `no_readme_picture` to the reason it has
+  none. A project whose first interface is one of the three already has its picture.
+
+### Added
+
+- **`no_readme_picture`, a way to leave the README's picture out.** A UI too small to need a
+  picture, such as a web UI of one admin page, sets `no_readme_picture = "<the reason>"` in
+  `[workspace.metadata.policy]`. The reason must have words in it. The update changes
+  `docs/style.md` and `docs/maintaining.md`, which describe the rule. A new project whose primary
+  interface has no screens but whose others do gets a README outline that asks for the picture of
+  its first UI, or for the reason.
+
 ## v0.21.2
 
 ### Fixed

@@ -175,9 +175,10 @@ a change that ships joins it. To ship:
    branch, as in step 1. [Stability](stability.md) promises users this note.
 3. Merge the release pull request once its checks pass. Its CI runs `just policy-release`, which
    fails on what `just policy` only notes: a `**To write:**` prompt left in the README or a page,
-{%- if interfaces[0] in ['web', 'desktop', 'terminal'] %}
+{%- if interfaces | select('in', ['web', 'desktop', 'terminal']) | list %}
    a README without an opening paragraph, or one without its picture: an image before its first
-   `##` linked to a heading of a page in `docs/`, or to a gallery page.
+   `##` linked to a heading of a page in `docs/`, or to a gallery page, unless
+   `no_readme_picture` in `Cargo.toml` gives the reason it has none.
 {%- else %}
    or a README without an opening paragraph.
 {%- endif %}
@@ -862,8 +863,9 @@ hold need more than the update, and two can't change this way at all:
   `just rule-changes` counts what they write.
 {%- if interface == 'web' %} Then run the update with `--data web_ui=true`.
 {%- else %} Then run the update with `--data web_ui=true` and
-  `--data 'other_interfaces=[{{ (other_interfaces + ['web']) | join(', ') }}]'`, or, if the web UI becomes what a person sees first,
-  with `--data interface=web` and `--data 'other_interfaces=[{{ ([interface] + other_interfaces) | join(', ') }}]'`. The update refuses
+  `--data 'other_interfaces=[{{ (other_interfaces + ['web']) | join(', ') }}]'`, or, if the web UI becomes what a
+  person sees first, with `--data interface=web` and
+  `--data 'other_interfaces=[{{ ([interface] + other_interfaces) | join(', ') }}]'`. The update refuses
   `web_ui=true` without `web` among the interfaces.
 {%- endif %}
   Add the app's settings files to its pull request. When the app trips a check that only a rule

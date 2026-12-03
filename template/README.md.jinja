@@ -76,7 +76,17 @@
 > block, with what it prints or returns. Make it the first example in the crate docs too, so
 > `cargo test` keeps it working.
 {%- endif %}
-{%- for other in others if other in ui %}
+{%- if ui and primary not in ui %}
+>
+> Then the picture of its {{ label[ui[0]] }}: the {{ noun[ui[0]] }} that best shows what it adds, as {{ 'an SVG' if ui[0] == 'terminal' else 'a screenshot' }},
+> with invented data, saved in `docs/screenshots/`. Put it here as an image whose alt text says
+> what the {{ noun[ui[0]] }} shows and that the data is invented, linked to
+> [Screenshots](docs/usage.md#screenshots). The Screenshots rules in
+> [CONTRIBUTING.md](CONTRIBUTING.md#screenshots) say how to capture it. If the {{ label[ui[0]] }} is
+> too small to need a picture, such as {{ {'web': 'one admin page', 'desktop': 'one settings window', 'terminal': 'one status screen'}[ui[0]] }}, leave it out and set
+> `no_readme_picture` in the `[workspace.metadata.policy]` table of `Cargo.toml` to the reason.
+{%- endif %}
+{%- for other in others if other in ui and other != ui[0] %}
 >
 > Its {{ label[other] }} gets no picture here: give each of its {{ noun[other] }}s a row in
 > [Screenshots](docs/usage.md#screenshots).
