@@ -2120,15 +2120,15 @@ shape answers:
     fi
     cargo run --locked --quiet --manifest-path "$trellis/Cargo.toml" --package trellis-policy -- check
 
-# Generates a project for each primary interface, for a web app with a command-line tool and for a
-# service with one, and checks its README outline with `tests/outlines/check.py`: a prompt in each
-# part the owner writes, shaped by the interfaces in their order, no image, and no line of prose
-# over 100 characters. A web, desktop or terminal interface must get `docs/usage.md` with its
-# screenshots prompts, CONTRIBUTING.md's Screenshots rules and the pull request template's line
-# about images, and any other none of them. Each outline, untouched, must pass
-# `trellis-policy check` and `just links`, printing its prompts as notices, and fail
-# `trellis-policy check --release` on them, and on the missing picture where the first interface
-# is web, desktop or terminal. Written by `tests/outlines/answer.py`, as an owner would, with the
+# Generates a project for each primary interface, for a web app with a command-line tool, and for a
+# service with one, with a web UI and with a terminal app, and checks its README outline with
+# `tests/outlines/check.py`: a prompt in each part the owner writes, shaped by the interfaces in
+# their order, no image, and no line of prose over 100 characters. A web, desktop or terminal
+# interface must get `docs/usage.md` with its screenshots prompts, CONTRIBUTING.md's Screenshots
+# rules and the pull request template's line about images, and any other none of them. Each outline,
+# untouched, must pass `trellis-policy check` and `just links`, printing its prompts as notices, and
+# fail `trellis-policy check --release` on them, and on the missing picture where any interface is
+# web, desktop or terminal. Written by `tests/outlines/answer.py`, as an owner would, with the
 # picture where one is needed, it must pass `--release` and `just links`.
 #
 # Checks the README outline each interface gets.
@@ -2141,7 +2141,8 @@ outlines:
     # A library is asked neither interface question. service,cli puts the primary interface after
     # its other one in the order of the choices, which Copier stores a multiselect answer in.
     for spec in binary:web:web_ui=true binary:desktop binary:terminal binary:cli service:service \
-      library:library binary:web,cli:web_ui=true service:web:web_ui=true service:service,cli; do
+      library:library binary:web,cli:web_ui=true service:web:web_ui=true service:service,cli \
+      service:service,web:web_ui=true service:service,terminal; do
       IFS=: read -r kind interfaces web <<< "$spec"
       project="$out/$kind-${interfaces/,/-}"
       answers=()
@@ -2172,8 +2173,8 @@ outlines:
       fi
       grep --quiet --extended-regexp "^(error: |::error::)$prompts" "$out/release.txt" \
         || { cat "$out/release.txt" >&2; echo "error: $project: the release check doesn't fail on the prompts" >&2; exit 1; }
-      case "${interfaces%%,*}" in
-        web | desktop | terminal) want_picture=true ;;
+      case ",$interfaces," in
+        *,web,* | *,desktop,* | *,terminal,*) want_picture=true ;;
         *) want_picture=false ;;
       esac
       if [ "$want_picture" = true ] && ! grep --quiet --extended-regexp "^(error: |::error::)$picture" "$out/release.txt"; then

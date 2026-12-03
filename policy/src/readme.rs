@@ -55,10 +55,10 @@ const PNG_END: &[u8; 4] = b"IEND";
 const RELEASE: &str = "`just policy` only notes this, but a release fails on it; `just \
                        policy-release` runs the release check locally.";
 
-/// Checks the readme and the pages in `docs/`, as `interfaces` and `readme_sections` in
-/// `[workspace.metadata.policy]` and `license` in `[workspace.package]` set them. It reads
-/// Markdown as `docs_layout` does, as GitHub renders it: text in code, in an HTML comment or in
-/// HTML other than an `<img>` or `<a>` tag is neither an image nor a link.
+/// Checks the readme and the pages in `docs/`, as `interfaces`, `no_readme_picture` and
+/// `readme_sections` in `[workspace.metadata.policy]` and `license` in `[workspace.package]` set
+/// them. It reads Markdown as `docs_layout` does, as GitHub renders it: text in code, in an HTML
+/// comment or in HTML other than an `<img>` or `<a>` tag is neither an image nor a link.
 ///
 /// These fail every check, since they are wrong at any age:
 ///
@@ -94,8 +94,9 @@ const RELEASE: &str = "`just policy` only notes this, but a release fails on it;
 ///   in the readme or a page.
 /// - The readme has no opening paragraph before its first `##`: a paragraph with words outside
 ///   badges, images and links.
-/// - The primary interface is `web`, `desktop` or `terminal`, and before the readme's first `##`
-///   there is no image linked to a page under `docs/` that exists: with an anchor,
+/// - `interfaces` lists `web`, `desktop` or `terminal`, in any place, `no_readme_picture` doesn't
+///   give the reason the readme shows no picture, and before the readme's first `##` there is no
+///   image linked to a page under `docs/` that exists: with an anchor,
 ///   `docs/<page>.md#<anchor>`, to a page with a heading whose GitHub anchor is `<anchor>`, or
 ///   without one to a gallery page. That is the hero, which shows what the project looks like and
 ///   leads to the gallery. The clause can't tell a badge from a picture, so a badge linked to a
@@ -194,15 +195,9 @@ pub fn check(workspace: &Workspace) -> Result<Vec<Violation>, PolicyError> {
         violations.extend(readme.alt_text_problems());
         violations.extend(readme.unlinked_galleries(&pages));
         violations.extend(readme.opening_problem());
-        if interfaces
-            .and_then(<[Interface]>::first)
-            .is_some_and(|primary| {
-                matches!(
-                    primary,
-                    Interface::Web | Interface::Desktop | Interface::Terminal
-                )
-            })
-        {
+        let has_screens = interfaces
+            .is_some_and(|interfaces| interfaces.iter().copied().any(Interface::has_screens));
+        if has_screens && config.no_readme_picture().is_none() {
             violations.extend(readme.hero_problem(&pages));
         }
     }
@@ -853,7 +848,9 @@ impl Readme<'_, '_> {
                 "The readme has no picture before its first `##`: {problem}. A project with a UI \
                  shows its main screen there as an image that links its place in the gallery, \
                  such as `[![What it shows, with invented \
-                 data](docs/screenshots/main.png)](docs/usage.md#screenshots)`. {RELEASE}"
+                 data](docs/screenshots/main.png)](docs/usage.md#screenshots)`. If it needs \
+                 none, such as for a web UI of one small admin page, set `no_readme_picture` in \
+                 `[workspace.metadata.policy]` to the reason instead. {RELEASE}"
             ),
         ))
     }

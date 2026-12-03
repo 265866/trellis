@@ -100,6 +100,12 @@ for name, phrase in PRIMARY.items():
 for name, phrase in SECONDARY.items():
     check((phrase in quick_start) == (name in interfaces[1:]), f"the README's Quick start prompt for a secondary {name} is wrong")
 check(not images(readme), "the README references an image")
+secondary_picture = interfaces[0] not in UI and any(name in UI for name in interfaces)
+check(
+    ("Then the picture of its" in head and "`no_readme_picture`" in head) == secondary_picture,
+    "the README's prompt for the picture of a UI after a primary interface without one, and its "
+    "`no_readme_picture` way out, is wrong",
+)
 check(
     re.search(r'^readme_sections = \["Quick start", "Documentation"(, "License")?\]$', manifest, re.M),
     "readme_sections isn't Quick start, Documentation and License",

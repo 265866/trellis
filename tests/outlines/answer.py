@@ -2,10 +2,10 @@
 
 Usage: answer.py <project> <interfaces>
 
-Each `**To write:**` prompt in README.md and the pages under docs/ becomes a sentence. When the
-first of the comma-separated interfaces is web, desktop or terminal, the README also gets its
-picture before `## Quick start`: an image saved in docs/screenshots/ and linked to the
-screenshots section of docs/usage.md, and a sentence that says so.
+Each `**To write:**` prompt in README.md and the pages under docs/ becomes a sentence. When any of
+the comma-separated interfaces is web, desktop or terminal, the README also gets its picture
+before `## Quick start`: an image saved in docs/screenshots/ and linked to the screenshots section
+of docs/usage.md, and a sentence that says so.
 """
 
 import pathlib
@@ -51,11 +51,11 @@ def png():
 
 def main():
     project = pathlib.Path(sys.argv[1])
-    primary = sys.argv[2].split(",")[0]
+    interfaces = sys.argv[2].split(",")
     files = [project / "README.md", *sorted((project / "docs").rglob("*.md"))]
     for path in files:
         path.write_text(answered(path.read_text(encoding="utf-8")), encoding="utf-8")
-    if primary in UI:
+    if UI.intersection(interfaces):
         (project / "docs/screenshots").mkdir(exist_ok=True)
         (project / "docs/screenshots/main.png").write_bytes(png())
         readme = project / "README.md"

@@ -564,9 +564,54 @@ fn a_ui_readme_without_its_hero_image_fails_only_a_release() {
         "interfaces = [\"web\"]",
         "interfaces = [\"service\", \"web\"]",
     );
+    pilot.assert_breaks(
+        "README.md",
+        Fails::Release,
+        &["The readme has no picture before its first `##`: no image links a page in `docs/`"],
+    );
+    pilot.replace(
+        "Cargo.toml",
+        "interfaces = [\"service\", \"web\"]",
+        "interfaces = [\"service\", \"cli\"]",
+    );
     assert!(
         pilot.readme().is_empty(),
-        "only a UI as the primary interface needs a hero: {:#?}",
+        "only a project with a web, desktop or terminal interface needs a hero: {:#?}",
+        pilot.readme()
+    );
+}
+
+/// `no_readme_picture` lets a project with a UI leave out the hero, such as a service whose web UI
+/// is one small admin page, and only with a reason.
+#[test]
+fn no_readme_picture_lets_a_ui_readme_leave_out_its_hero() {
+    let pilot = Pilot::spareline();
+    let readme = pilot.read("README.md");
+    let start = readme.find("[![The Messages page").unwrap();
+    let end = readme.find("See every page").unwrap();
+    pilot.write(
+        "README.md",
+        format!("{}{}", &readme[..start], &readme[end..]),
+    );
+    pilot.replace(
+        "Cargo.toml",
+        "interfaces = [\"web\"]",
+        "interfaces = [\"web\"]\n\
+         no_readme_picture = \"The web UI is one admin page; the sample shows the service.\"",
+    );
+    assert!(
+        pilot.readme().is_empty(),
+        "a reason in `no_readme_picture` waives the hero of a primary UI: {:#?}",
+        pilot.readme()
+    );
+    pilot.replace(
+        "Cargo.toml",
+        "interfaces = [\"web\"]",
+        "interfaces = [\"service\", \"web\"]",
+    );
+    assert!(
+        pilot.readme().is_empty(),
+        "a reason in `no_readme_picture` waives the hero of a secondary UI: {:#?}",
         pilot.readme()
     );
 }
