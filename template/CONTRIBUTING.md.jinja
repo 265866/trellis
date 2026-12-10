@@ -68,7 +68,7 @@ Install these first:
 - [shellcheck](https://www.shellcheck.net/) 0.11.0, which actionlint runs on the workflows'
   scripts and `just policy` on a deploy kit's.
 {%- if web_ui %}
-- [Bun](https://bun.com/) 1.4.4, the version CI and the {{ 'image' if kind == 'service' else 'release' }} build the web UI with.
+- [Bun](https://bun.com/) 1.4.5, the version CI and the {{ 'image' if kind == 'service' else 'release' }} build the web UI with.
 {%- endif %}
 {%- if kind == 'service' %}
 - Docker, for `just image`, which builds the container image with `docker build`.
