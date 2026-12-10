@@ -1,9 +1,9 @@
 ; The Windows installer, which trellis writes from the `installer` entry of the `release` answer in
 ; .copier-answers.yml and rewrites on every update. Put the project's own additions in
 ; installer-custom.iss, which this script includes before its own sections, never here. Inno Setup
-; refuses a [Setup] directive set twice, so the custom file changes the two this script lets it
-; with a #define: CloseApplications and SetupMutex. The release build compiles it
-; with Inno Setup for each target the entry names:
+; refuses a [Setup] directive set twice, so the custom file changes the three this script lets it
+; with a #define: CloseApplications, SetupMutex and PrivilegesRequired. The release build compiles
+; it with Inno Setup for each target the entry names:
 ;   ISCC "/DTarget=<target triple>" "/DAppVersion=<version>" "/DStaging=<folder>" "/O<folder>"
 ;     "release\installer.iss"
 ; In Git Bash, set MSYS_NO_PATHCONV=1 first, or it rewrites the / options as paths.
@@ -45,7 +45,8 @@
 ; a silent install, such as the one a program starts to update itself. A program with no window
 ; can't be closed this way: setup then rolls back and exits with 5, unless the custom file defines
 ; it as "force", as docs/maintaining.md says. SetupMutex keeps two copies of the program that each
-; downloaded an update from running its installer at once.
+; downloaded an update from running its installer at once. PrivilegesRequired "admin" installs for
+; every user, under Program Files, and asks for administrator rights.
 {% raw -%}
 #include "installer-custom.iss"
 #ifndef CloseApplications
@@ -53,6 +54,9 @@
 #endif
 #ifndef SetupMutex
   #define SetupMutex AppId + ".Setup"
+#endif
+#ifndef PrivilegesRequired
+  #define PrivilegesRequired "lowest"
 #endif
 [Setup]
 AppId={{{#AppId}}
@@ -68,9 +72,9 @@ AppUpdatesURL=https://github.com/{{ github_owner }}/{{ project_name }}/releases
 VersionInfoVersion={#NumericVersion}
 VersionInfoProductVersion={#NumericVersion}
 VersionInfoProductTextVersion={#AppVersion}
-; Installs for the current user alone, under %LOCALAPPDATA%\Programs, so it never asks for
-; administrator rights.
-PrivilegesRequired=lowest
+; By default, installs for the current user alone, under %LOCALAPPDATA%\Programs, so it never asks
+; for administrator rights. DefaultDirName's {autopf} becomes Program Files for an admin install.
+PrivilegesRequired={#PrivilegesRequired}
 ArchitecturesAllowed={#Architecture}
 ArchitecturesInstallIn64BitMode={#Architecture}
 MinVersion=10.0

@@ -1729,6 +1729,10 @@ release-extras:
       || fail "release/installer.iss doesn't name the installer as the answer's file"
     grep --quiet --line-regexp 'AppPublisher=265866' release/installer.iss || fail "release/installer.iss doesn't name the author as its publisher"
     grep --quiet --line-regexp '#include "installer-custom.iss"' release/installer.iss || fail "release/installer.iss doesn't include the custom file"
+    for define in CloseApplications SetupMutex PrivilegesRequired; do
+      grep --quiet --line-regexp "#ifndef $define" release/installer.iss && grep --quiet --line-regexp "$define={#$define}" release/installer.iss \
+        || fail "release/installer.iss doesn't let the custom file define $define"
+    done
     # The include splices the custom file in as text, so a line other than a preprocessor directive
     # between it and [Setup] lands in the custom file's last section, such as [Code].
     between=$(awk '/^#include "installer-custom.iss"$/ { inside = 1; next } /^\[Setup\]$/ { exit } inside && !/^ *(#|$)/' release/installer.iss)
