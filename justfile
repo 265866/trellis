@@ -411,6 +411,8 @@ pins:
     collect pinned_as tool "\b([a-z][a-z0-9-]*@v?$version)\b"
     collect release_plz
     collect pinned_as shellcheck "\[shellcheck\]\([^)]*\) $version"
+    # The checker runs only this shellcheck, and policy/ isn't scanned.
+    collect pinned_as shellcheck "SHELLCHECK_VERSION: &str = \"$version\"" policy/src/deploy_scripts.rs
     collect pinned_as bun "bun-version: *[\"']?$version"
     collect pinned_as bun "docker\.io/oven/bun:$version-slim@"
     collect pinned_as bun "\[Bun\]\([^)]*\) $version"

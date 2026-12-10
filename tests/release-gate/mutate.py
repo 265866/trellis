@@ -91,6 +91,15 @@ def after_install_step(steps):
     return just_installs(steps)[-1]
 
 
+def set_shellcheck(step, version):
+    """Installs shellcheck `version` in `step` in place of the one it installs, or none if
+    `version` is None."""
+    tools = [tool for tool in step["with"]["tool"].split(",") if not tool.startswith("shellcheck@")]
+    if version is not None:
+        tools.append(f"shellcheck@{version}")
+    step["with"]["tool"] = ",".join(tools)
+
+
 def move_after_check_before_release_plz(document):
     """Moves the check after release-plz, and its install, before the release-plz step."""
     steps = release_steps(document)
@@ -236,6 +245,15 @@ MUTATIONS = {
     "release-after-install-removed": lambda document: release_steps(document).remove(
         after_install_step(release_steps(document))
     ),
+    "release-install-step-without-shellcheck": lambda document: set_shellcheck(
+        install_step(release_steps(document)), None
+    ),
+    "release-install-step-other-shellcheck": lambda document: set_shellcheck(
+        install_step(release_steps(document)), "0.10.0"
+    ),
+    "release-after-install-without-shellcheck": lambda document: set_shellcheck(
+        after_install_step(release_steps(document)), None
+    ),
 }
 
 RELEASE_PLZ_MUTATIONS = {
@@ -254,6 +272,7 @@ TAG_MUTATIONS = {
     "release-after-check-continues-on-error",
     "release-after-check-before-release-plz",
     "release-after-install-removed",
+    "release-after-install-without-shellcheck",
 }
 
 LIBRARY_MUTATIONS = {

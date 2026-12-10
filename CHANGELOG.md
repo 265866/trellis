@@ -6,6 +6,33 @@ part lists what a project's owner must do around the update: a rule that can fla
 a setting to change, or a step to do by hand. [CONTRIBUTING.md](CONTRIBUTING.md#release-trellis)
 has the versioning rule.
 
+## Unreleased
+
+### Action required in projects
+
+- **A deploy kit's check needs shellcheck 0.11.0 exactly.** Another shellcheck can report a
+  finding under another code, as 0.10.0 reports SC2317 where 0.11.0 reports SC2329, so a script
+  whose directive silences one passed on one machine and failed on another. `just policy` now
+  stops with an error that names both versions when the shellcheck on the `PATH` is any other.
+  CI already installs 0.11.0. On a machine with a deploy kit, install the version the Set up
+  section of `CONTRIBUTING.md` names. A project without a kit runs no shellcheck and needs none.
+
+### Fixed
+
+- **The release checks a deploy kit with the shellcheck CI uses.** The release job ran
+  `just policy-release` with the runner's own, older shellcheck, while CI installed 0.11.0. A
+  script that silences SC2329 with a reason passed CI and then failed the release, before anything
+  was tagged. Both of the release job's install steps now install shellcheck 0.11.0 too.
+- **The docs name the CI job that runs a service's image.** `CONTRIBUTING.md` and
+  `docs/maintaining.md` said the `Container image` job runs the image with `--version`. That job
+  only builds it; the `Run the image` jobs run it. A new service's `tests/command_line.rs` says so
+  too. The update leaves `crates/` alone, so an existing service's test keeps the old message.
+- **`docs/verifying-releases.md` runs a service's image in a way that works.** It ran the digest
+  with no arguments, which starts the service, or exits with a usage error for one that needs a
+  command, and a private image's page didn't say to sign in to `ghcr.io` first. It now runs the
+  digest with `--version`, says to sign in first when the image is private, and points to
+  `docs/install.md` for running the service.
+
 ## v0.22.0
 
 ### Action required in projects

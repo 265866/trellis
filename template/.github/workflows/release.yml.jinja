@@ -183,7 +183,7 @@ jobs:
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         if: steps.releases.outputs.releases == 'true'
         with:
-          tool: just@1.59.0
+          tool: just@1.59.0,shellcheck@0.11.0
 
       - name: Check the docs as a release does
         if: steps.releases.outputs.releases == 'true'
@@ -271,7 +271,7 @@ jobs:
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         if: steps.releases.outputs.releases != 'true' && (steps.tag.outputs.tag != '' || (steps.release-plz.outputs.releases != '' && steps.release-plz.outputs.releases != '[]'))
         with:
-          tool: just@1.59.0
+          tool: just@1.59.0,shellcheck@0.11.0
 
       - name: Check the docs as a release does, after release-plz released
         if: steps.releases.outputs.releases != 'true' && (steps.tag.outputs.tag != '' || (steps.release-plz.outputs.releases != '' && steps.release-plz.outputs.releases != '[]'))

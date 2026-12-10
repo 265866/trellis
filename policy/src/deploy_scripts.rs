@@ -32,9 +32,14 @@ const SHELLS: [&str; 6] = ["sh", "bash", "dash", "ksh", "ash", "bats"];
 /// `external-sources`, would turn checks off for the whole script.
 const ALLOWED_DIRECTIVES: [&str; 4] = ["enable", "shell", "source", "source-path"];
 
-/// What to do when shellcheck isn't installed.
+/// What to do when shellcheck isn't installed, or isn't [`SHELLCHECK_VERSION`].
 const INSTALL_REMEDY: &str = "Install the shellcheck version the Set up section of CONTRIBUTING.md \
                               names; CI installs it too.";
+
+/// The only shellcheck version the check runs with. Another version can report a finding under
+/// another code, as 0.10.0 reports SC2317 where 0.11.0 reports SC2329, so a script whose
+/// directive silences one passes with one version and fails with the other.
+const SHELLCHECK_VERSION: &str = "0.11.0";
 
 /// The directory of the deploy kit that holds `path`, relative to the root with `/` separators,
 /// with its `/`: `deploy/` for a file under the root `deploy/`, `crates/<crate>/deploy/` for one
@@ -127,6 +132,9 @@ pub(crate) fn check(workspace: &Workspace) -> Result<Vec<Violation>, PolicyError
             kit.scripts.push(file.clone());
         }
         kit.texts.insert(file, text);
+    }
+    if kits.values().any(|kit| !kit.scripts.is_empty()) {
+        check_shellcheck_version()?;
     }
     for kit in kits.values() {
         violations.extend(kit.check(root, width)?);
@@ -957,6 +965,48 @@ impl Finding {
     }
 }
 
+/// Fails unless the shellcheck on the `PATH` is [`SHELLCHECK_VERSION`].
+fn check_shellcheck_version() -> Result<(), PolicyError> {
+    let failed = |message: String| PolicyError::Tool {
+        command: "shellcheck --version".to_owned(),
+        message,
+    };
+    let output = Command::new("shellcheck")
+        .arg("--version")
+        .env_remove("SHELLCHECK_OPTS")
+        .stdin(Stdio::null())
+        .output()
+        .map_err(|error: io::Error| {
+            if error.kind() == ErrorKind::NotFound {
+                failed(format!("shellcheck isn't installed. {INSTALL_REMEDY}"))
+            } else {
+                failed(error.to_string())
+            }
+        })?;
+    let report = String::from_utf8_lossy(&output.stdout);
+    match (output.status.success(), version_line(&report)) {
+        (true, Some(SHELLCHECK_VERSION)) => Ok(()),
+        (true, Some(version)) => Err(failed(format!(
+            "the check needs shellcheck {SHELLCHECK_VERSION}, but the shellcheck on the PATH is \
+             {version}. {INSTALL_REMEDY}"
+        ))),
+        _ => Err(failed(format!(
+            "it exited with {} and printed no `version:` line: {}\n{}",
+            output.status,
+            report.trim(),
+            String::from_utf8_lossy(&output.stderr).trim()
+        ))),
+    }
+}
+
+/// The version in `report`, the output of `shellcheck --version`, from its `version: X.Y.Z` line.
+fn version_line(report: &str) -> Option<&str> {
+    report
+        .lines()
+        .find_map(|line| line.trim().strip_prefix("version:"))
+        .map(str::trim)
+}
+
 /// Runs shellcheck on `scripts`, relative to `copy`, and reads its findings, those in a file a
 /// script sources by its absolute path included.
 fn shellcheck(copy: &Path, scripts: &[String]) -> Result<BTreeSet<Finding>, PolicyError> {
@@ -1060,6 +1110,18 @@ mod tests {
         ] {
             assert!(!names_a_shell(start.as_bytes()), "{start:?}");
         }
+    }
+
+    #[test]
+    fn the_version_comes_from_its_line() {
+        let report = "ShellCheck - shell script analysis tool\nversion: 0.11.0\n\
+                      license: GNU General Public License, version 3\n";
+        assert_eq!(version_line(report), Some("0.11.0"));
+        assert_eq!(
+            version_line("version: 0.10.0\r\nlicense: GPL\r\n"),
+            Some("0.10.0")
+        );
+        assert_eq!(version_line("ShellCheck\nlicense: GPL\n"), None);
     }
 
     #[test]

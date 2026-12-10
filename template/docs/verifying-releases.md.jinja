@@ -95,7 +95,18 @@ minor and `latest`, so every tag names an image that passed them.
 
 ## Run the digest
 
+{% if visibility == 'private' -%}
+The image is private, so sign in to `ghcr.io` first, as
+[Container image](install.md#sign-in-to-the-registry) shows. Then ask the image for its version:
+{%- else -%}
+Ask the image for its version:
+{%- endif %}
+
 ```sh
-docker run --rm ghcr.io/{{ github_owner | lower }}/{{ project_name }}@sha256:<digest>
+docker run --rm ghcr.io/{{ github_owner | lower }}/{{ project_name }}@sha256:<digest> --version
 ```
+
+It prints `{{ project_name }}` and the release's version, such as `{{ project_name }} 1.4.2`, and
+exits. To run the service from that image, follow [Container image](install.md) with
+`@sha256:<digest>` in place of the tag.
 {%- endif %}
