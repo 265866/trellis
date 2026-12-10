@@ -2250,6 +2250,8 @@ release-gate:
 slow-tests:
     #!/usr/bin/env bash
     set -euo pipefail
+    # The checks read nextest's summaries, which color codes would split, as CI asks for color.
+    export CARGO_TERM_COLOR=never
     trellis="{{ justfile_directory() }}"
     out=$(mktemp -d)
     trap 'rm -rf "$out"' EXIT
