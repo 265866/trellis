@@ -88,8 +88,10 @@ Beyond the Google guide, the workspace also turns on:
   groups included. A `RUSTFLAGS` or `.cargo/config.toml` flag that lowers one of the levels it
   samples (clippy's default groups and a few from `[workspace.lints]`) fails; lowering a lint it
   doesn't sample, such as `-A clippy::needless_return`, isn't caught.
-- `disabled_code`: nothing that hides code from the checks. No `#[ignore]` on tests and no
-  ```` ```ignore ```` doctests; no `cfg` the lint can show is false, such as `all(unix, windows)`;
+- `disabled_code`: nothing that hides code from the checks. No `#[ignore]` on tests (a test too
+  slow for every run goes in a module named `slow` instead, which `just test` skips and
+  `just test-slow` runs) and no ```` ```ignore ```` doctests; no `cfg` the lint can show is false,
+  such as `all(unix, windows)`;
   no `cfg` on `clippy`, `dylint_lib`, `doc`, `doctest`, `miri`, `proc_macro`, `rustfmt` or
   `rust_analyzer`, which hide code from one of the lint runs; no `cfg` on `debug_assertions`,
   `feature` or `panic`, which the lint runs never build the other way (the one exception is the
