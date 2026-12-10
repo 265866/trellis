@@ -12,10 +12,12 @@
 ; - [Run]: a program to start after the install, such as the app itself, with
 ;   `Flags: nowait postinstall skipifsilent`.
 ; - [Setup] directives installer.iss doesn't set, such as SetupIconFile, the installer's icon,
-;   relative to this directory. Inno Setup refuses a directive set twice, so change the two
+;   relative to this directory. Inno Setup refuses a directive set twice, so change the three
 ;   installer.iss lets you with a #define instead: `#define CloseApplications "force"` kills a
-;   running process that has no window, which setup otherwise can't close, and
-;   `#define SetupMutex "<name>"` keeps the mutex an earlier installer used.
+;   running process that has no window, which setup otherwise can't close,
+;   `#define SetupMutex "<name>"` keeps the mutex an earlier installer used, and
+;   `#define PrivilegesRequired "admin"` installs for every user and asks for administrator
+;   rights, as docs/maintaining.md says.
 ;
 ; The script runs with these defines: Target, the target triple; AppVersion, the version;
 ; Staging, the folder of staged files; AppId, AppName and AppExe, the program's file name.

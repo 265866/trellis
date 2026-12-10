@@ -11,8 +11,9 @@
 # build uses tests/installer/custom.iss as the custom file, shaped like a real program's with
 # [Code] last. Before that, it compiles the installer with the custom file trellis generates, with
 # one that ends in each section a project commonly adds and one whose last line has no newline,
-# checks that the custom file's SetupMutex reaches [Setup], and checks that a line between the
-# include and trellis's [Setup], as trellis 0.19.2 wrote, fails the [Code]-last build.
+# checks that the custom file's SetupMutex reaches [Setup], that PrivilegesRequired defaults to
+# lowest and compiles defined as admin, and that a line between the include and trellis's [Setup],
+# as trellis 0.19.2 wrote, fails the [Code]-last build.
 set -euo pipefail
 project=$1 target=$2
 here=$(cd "$(dirname "$0")" && pwd)
@@ -108,7 +109,18 @@ if ! compile default; then
 fi
 preprocess | grep --line-regexp 'CloseApplications=yes' > /dev/null \
   || fail "the installer doesn't default CloseApplications to yes"
+preprocess | grep --line-regexp 'PrivilegesRequired=lowest' > /dev/null \
+  || fail "the installer doesn't default PrivilegesRequired to lowest"
 echo "the installer compiles with the custom file trellis generates"
+printf '\n#define PrivilegesRequired "admin"\n' >> release/installer-custom.iss
+preprocess | grep --line-regexp 'PrivilegesRequired=admin' > /dev/null \
+  || fail "the custom file's PrivilegesRequired doesn't reach [Setup]"
+if ! compile admin; then
+  cat "$work/admin.log" >&2
+  fail "the installer doesn't compile with PrivilegesRequired defined as admin"
+fi
+git checkout --quiet -- release/installer-custom.iss
+echo "the installer compiles with PrivilegesRequired defined as admin"
 printf '[Code]\nfunction Demo: Boolean;\nbegin\n  Result := True;\nend;' > release/installer-custom.iss
 if ! compile no-final-newline; then
   cat "$work/no-final-newline.log" >&2

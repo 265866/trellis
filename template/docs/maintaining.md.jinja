@@ -468,15 +468,15 @@ An update leaves them alone.
   The answer replaces the whole mapping, so repeat every key you keep.
 {%- if 'windows' in platforms %}
 - **Windows installer.** The `release` answer's `installer` key gives a Windows target an installer,
-  which the release builds with Inno Setup and publishes as one of its files. It installs for the
-  current user alone, under `%LOCALAPPDATA%\Programs`, without administrator rights, with one Start
-  menu entry, an optional desktop entry and an entry in Windows' installed apps, and it runs
-  silently with `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`, so the program can update itself. To add
-  one, generate an AppId once, with `uuidgen` or, in PowerShell, `New-Guid`, and give it without
-  braces. The AppId must never change and must never be copied from another project: Windows finds
-  the installed program by it. Give every Windows target the same one, which the answer's check
-  requires: the x64 installer also runs on ARM64 Windows, and two AppIds would give one user two
-  installs and two uninstall entries. `copier update` refuses an answer, passed or typed at its
+  which the release builds with Inno Setup and publishes as one of its files. By default it installs
+  for the current user alone, under `%LOCALAPPDATA%\Programs`, without administrator rights, with
+  one Start menu entry, an optional desktop entry and an entry in Windows' installed apps, and it
+  runs silently with `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART`, so the program can update itself.
+  To add one, generate an AppId once, with `uuidgen` or, in PowerShell, `New-Guid`, and give it
+  without braces. The AppId must never change and must never be copied from another project: Windows
+  finds the installed program by it. Give every Windows target the same one, which the answer's
+  check requires: the x64 installer also runs on ARM64 Windows, and two AppIds would give one user
+  two installs and two uninstall entries. `copier update` refuses an answer, passed or typed at its
   prompt, whose `app_id` differs from the one `.copier-answers.yml` holds for that target. It
   doesn't compare when the update also passes `project_name`, as `--data-file .copier-answers.yml`
   does, and it can't catch an edit to that file, an installer moved to another target with a new
@@ -506,13 +506,20 @@ An update leaves them alone.
   for the files an older version installed that a newer one doesn't, which an upgrade otherwise
   leaves; `[UninstallDelete]` for files the program writes; a mutex name; the icon, with
   `SetupIconFile`; and extra `[Run]` entries, such as starting the program after an install. Inno
-  Setup refuses a `[Setup]` directive set twice, so the custom file changes the two installer.iss
-  lets it with a `#define`: `CloseApplications` and `SetupMutex`, such as the mutex an earlier
-  installer used. For a target with an installer, `release/package.sh` stages the files to install
-  in `STAGING`, with `{{ project_name }}.exe` at its top, and writes only the target's other files
-  to `DIST`; the build then compiles the script with the pinned Inno Setup and writes the installer
-  to `DIST`. An update that drops the `installer` key deletes both files, the custom file too; git
-  history keeps it.
+  Setup refuses a `[Setup]` directive set twice, so the custom file changes the three installer.iss
+  lets it with a `#define`: `CloseApplications`, `SetupMutex` (such as the mutex an earlier
+  installer used) and `PrivilegesRequired`. `#define PrivilegesRequired "admin"` installs for every
+  user, under Program Files, and asks for administrator rights, for a program that sets up a
+  service or a driver. Under it, a silent update that starts without those rights still asks for
+  them, so a program running as a user can't update itself unattended, and `{localappdata}` and
+  the other user folders in the custom file name the folders of whoever approved the prompt.
+  Choose it before the first release: an admin installer doesn't find an earlier per-user install,
+  so a user who had one gets two. Then change the install page's sentence that says it installs for
+  you alone without administrator rights. For a target with an installer, `release/package.sh`
+  stages the files to install in `STAGING`, with `{{ project_name }}.exe` at its top, and writes
+  only the target's other files to `DIST`; the build then compiles the script with the pinned Inno
+  Setup and writes the installer to `DIST`. An update that drops the `installer` key deletes both
+  files, the custom file too; git history keeps it.
 
   An upgrade closes the running program first, without asking in a silent install. Windows can't
   close a process without a window, so when one of the program's processes has none, such as a tray
