@@ -322,6 +322,7 @@ jobs:
       - run: just build-extras
       - run: just image-extras
       - run: just release-extras
+      - run: just slow-tests
 
   # A project on Windows installs its checker through the PowerShell form of `install-policy`,
   # which no other job runs.

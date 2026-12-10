@@ -230,6 +230,14 @@ test:
     cargo nextest run --locked --workspace --all-features --run-ignored all
     cargo test --locked --workspace --doc --all-features -- --include-ignored
 
+# A test in a module named `slow` is too slow for every run, so `default-filter` in
+# .config/nextest.toml leaves it out of `just test`, and runs it here with no time limit. The Slow
+# tests workflow runs CI with these too, every Monday and when started by hand.
+#
+# Runs the slow tests.
+test-slow:
+    cargo nextest run --locked --workspace --all-features --run-ignored all --ignore-default-filter --filterset 'test(/(^|::)slow::/)' --no-tests warn
+
 # Builds the docs, private items included.
 docs:
     cargo doc --locked --workspace --no-deps --document-private-items --all-features

@@ -491,7 +491,7 @@ lints-test:
 
 # Runs `template` for each kind, then `shapes`, `outlines`, `release-gate`, `dependencies`, `update`
 # and the extras checks.
-templates: (template "binary") (template "binary" "ci" "false" "false" "" "false" "desktop") (template "binary" "ci" "false" "false" "" "false" "terminal") (template "binary" "ci" "false" "true" "" "false" "web,cli") (template "service") (template "service" "ci" "false" "true") (template "library") (template "library" "ci" "true") shapes outlines release-gate dependencies update build-extras image-extras release-extras checker-install
+templates: (template "binary") (template "binary" "ci" "false" "false" "" "false" "desktop") (template "binary" "ci" "false" "false" "" "false" "terminal") (template "binary" "ci" "false" "true" "" "false" "web,cli") (template "service") (template "service" "ci" "false" "true") (template "library") (template "library" "ci" "true") shapes outlines release-gate dependencies update build-extras image-extras release-extras slow-tests checker-install
 
 # Checks that every exclusion in copier.yml renders with only the answers an older trellis asked,
 # as Copier renders them when a project updates from it. Then copies the working tree into a
@@ -1373,7 +1373,8 @@ image-extras:
       fail "a service with the default image answer got image extras: $final_stage"
     fi
     grep --quiet '^FROM gcr.io/distroless/cc-debian13:nonroot@sha256:' <<< "$final_stage" || fail "a service without packages isn't distroless"
-    # Without packages, nothing runs on a schedule, and nothing emulates another architecture.
+    # Without packages, no image rebuild runs on a schedule, and nothing emulates another
+    # architecture.
     if [ -e "$out/default/.github/workflows/refresh-image.yml" ] \
       || grep --quiet --extended-regexp 'schedule:|workflow_dispatch:|refresh|setup-qemu-action' \
         "$out/default/.github/workflows/release.yml" "$out/default/.github/workflows/ci.yml"; then
@@ -2234,3 +2235,84 @@ release-gate:
         echo "gate.py fails as it should for $answers on: $mutation"
       done <<< "$mutations"
     done
+
+# Generates a binary and gives it two tests in a module named `slow`, one that fails and one that
+# runs past the time limit `just test` sets, beside one outside the module that passes. The limit
+# is lowered to two seconds in the generated project so the check stays fast. `just test` must
+# pass, counting both slow tests as skipped, and `just test-slow` must run those two alone, with no
+# time limit, and pass with only a warning once no slow test is left. CI must be callable with
+# `slow`, which runs `just test-slow` in its build job after `just test`, with its results kept
+# apart. The Slow tests workflow must run on a schedule and by hand, and call CI with `slow` only
+# when its finding step, run in a git repository, finds a Rust file that declares a module named
+# `slow`.
+#
+# Checks that slow tests stay out of every run and still run.
+slow-tests:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    trellis="{{ justfile_directory() }}"
+    out=$(mktemp -d)
+    trap 'rm -rf "$out"' EXIT
+    fail() { echo "error: slow-tests: $1" >&2; exit 1; }
+    python() { uv run --quiet --no-project --with pyyaml==6.0.3 python -I "$@"; }
+    project="$out/demo"
+    uv tool run copier@9.19.1 copy --quiet --defaults --vcs-ref HEAD --data project_name=demo \
+      --data "description=A demo that trellis generates." --data kind=binary --data trellis_path="$trellis" \
+      "$trellis" "$project"
+    cd "$project"
+    git init --quiet
+    limit='slow-timeout = { period = "30s", terminate-after = 4 }'
+    grep --quiet --fixed-strings --line-regexp "$limit" .config/nextest.toml || fail ".config/nextest.toml has no line $limit"
+    sed -i.orig 's/^slow-timeout = { period = "30s", terminate-after = 4 }$/slow-timeout = { period = "1s", terminate-after = 2 }/' .config/nextest.toml
+    printf '%s\n' '#[test]' 'fn quick() {}' '' 'mod slow {' '    use std::thread;' '    use std::time::Duration;' '' \
+      '    #[test]' '    fn sweep() {' '        panic!("the slow test ran");' '    }' '' \
+      '    #[test]' '    fn long() {' '        thread::sleep(Duration::from_secs(4));' '    }' '}' > crates/demo/tests/sweeps.rs
+    git add --all
+    just test > "$out/test.txt" 2>&1 || { cat "$out/test.txt" >&2; fail "just test ran a slow test"; }
+    grep --quiet --extended-regexp '2 tests skipped via profile\.default\.default-filter' "$out/test.txt" \
+      || { cat "$out/test.txt" >&2; fail "just test doesn't count the slow tests as skipped"; }
+    if just test-slow > "$out/slow.txt" 2>&1; then
+      cat "$out/slow.txt" >&2
+      fail "just test-slow passed a failing slow test"
+    fi
+    grep --quiet 'the slow test ran' "$out/slow.txt" \
+      && grep --quiet --extended-regexp 'Summary .* 2 tests run: 1 passed, 1 failed' "$out/slow.txt" \
+      || { cat "$out/slow.txt" >&2; fail "just test-slow didn't run the slow tests alone, the long one to the end"; }
+    python - .github/workflows/ci.yml .github/workflows/slow-tests.yml <<'PY' || fail "CI and the Slow tests workflow don't run the slow tests as they should"
+    import sys, yaml
+    def load(path):
+        with open(path, encoding="utf-8") as file:
+            return yaml.safe_load(file)
+    ci, slow = load(sys.argv[1]), load(sys.argv[2])
+    call = (ci.get(True) or ci["on"])["workflow_call"]["inputs"]["slow"]
+    assert call == {"description": call.get("description"), "type": "boolean", "default": False}, call
+    steps = ci["jobs"]["build"]["steps"]
+    runs = [step.get("run") for step in steps]
+    step = steps[runs.index("just test-slow")]
+    assert runs.count("just test-slow") == 1 and step.get("if") == "inputs.slow", step
+    assert step["env"].get("NEXTEST_PROFILE") == "ci-slow", step
+    assert runs.index("just test") < runs.index("just test-slow"), runs
+    upload = next(s for s in steps if str(s.get("uses", "")).startswith("actions/upload-artifact@"))
+    assert "target/nextest/ci-slow/junit.xml" in upload["with"]["path"], upload
+    triggers = slow.get(True) or slow["on"]
+    assert set(triggers) == {"schedule", "workflow_dispatch"}, triggers
+    job = slow["jobs"]["ci"]
+    assert job["uses"] == "./.github/workflows/ci.yml" and job["with"] == {"slow": True}, job
+    assert job["needs"] == "find" and job["if"] == "needs.find.outputs.found == 'true'", job
+    PY
+    grep --quiet --fixed-strings 'path = "junit.xml"' <(sed -n '/^\[profile.ci-slow.junit\]$/,/^$/p' .config/nextest.toml) \
+      || fail "the ci-slow profile writes no junit.xml"
+    step=$(python "$trellis/tests/release-build/step.py" .github/workflows/slow-tests.yml find "Find a module named slow")
+    found() {
+      : > "$out/output"
+      GITHUB_OUTPUT="$out/output" bash -e -c "$step" > /dev/null
+      cat "$out/output"
+    }
+    [ "$(found)" = "found=true" ] || fail "the Slow tests workflow doesn't find the slow tests: $(found)"
+    printf '%s\n' '#[test]' 'fn quick() {}' '' 'mod slower {' '    #[test]' '    fn sweep() {}' '}' \
+      > crates/demo/tests/sweeps.rs
+    git add --all
+    [ -z "$(found)" ] || fail "the Slow tests workflow finds a slow test where there's none: $(found)"
+    just test-slow > "$out/slow.txt" 2>&1 || { cat "$out/slow.txt" >&2; fail "just test-slow fails without a slow test"; }
+    grep --quiet 'no tests to run' "$out/slow.txt" || { cat "$out/slow.txt" >&2; fail "just test-slow ran a test outside a module named slow"; }
+    echo "The slow tests are skipped by just test, run alone and to the end by just test-slow, and run with CI only when one exists."

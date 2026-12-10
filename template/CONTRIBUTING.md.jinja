@@ -135,7 +135,8 @@ branch stacked on another pull request, pass the branch it targets, such as
 | `just policy` | The structure and docs rules that [docs/style.md](docs/style.md#checked-by-tools) lists. |
 | `just lint` | clippy on every target, warnings as errors. |
 | `just dylint` | The custom lints from trellis, warnings as errors. |
-| `just test` | The tests through nextest, then the doctests. |
+| `just test` | The tests through nextest, then the doctests. It skips the slow tests. |
+| `just test-slow` | The slow tests, those in a module named `slow`, with no time limit. `just ci` leaves them out; the Slow tests workflow runs CI with them every Monday, and when you start it by hand. |
 | `just docs` | The docs, private items included, warnings as errors. |
 | `just build-release` | The release build. |
 {%- if kind != 'library' %}
@@ -207,10 +208,19 @@ QEMU's binfmt handlers too.
   ZIP code or number, or a search's coordinates. A "mock" name or a "values are made up" comment
   proves nothing, so check each value.
 - **Tests.** Put a test next to the code it tests, or in the crate's `tests/` directory when it
-  uses only the crate's public API. A test is never skipped or retried: `#[ignore]` fails
-  `just dylint`, and nextest has no retries. A test of timeouts, expiry, ordering or retries uses
-  a clock it controls or explicit timestamps, never a sleep. Fixtures hold made-up data, never real
-  names, emails, addresses, keys or tokens.
+  uses only the crate's public API. A test is never ignored or retried: `#[ignore]` fails
+  `just dylint`, and nextest has no retries. A test too slow for every run, such as a sweep that
+  takes minutes, goes in a module named `slow`: `mod slow { .. }` in a file under `tests/`, or
+  `#[cfg(test)] mod slow { .. }` beside the code. `just test` and CI's usual runs skip it and count
+  it as skipped. `just test-slow` runs it with no time limit, and so does the Slow tests workflow,
+  which runs CI with the slow tests every Monday and when you start it by hand from the Actions
+  tab. They run in CI's build job on every target, within its time limit
+{%- if kind == 'binary' %}, so a long one may need a
+  higher `timeout` in the `build` answer.
+{%- else %} of 60 minutes.
+{%- endif %}
+  A test of timeouts, expiry, ordering or retries uses a clock it controls or explicit timestamps,
+  never a sleep. Fixtures hold made-up data, never real names, emails, addresses, keys or tokens.
 
 ### Comments
 
