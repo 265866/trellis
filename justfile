@@ -2268,7 +2268,7 @@ slow-tests:
       '    #[test]' '    fn sweep() {' '        panic!("the slow test ran");' '    }' '' \
       '    #[test]' '    fn long() {' '        thread::sleep(Duration::from_secs(4));' '    }' '}' > crates/demo/tests/sweeps.rs
     git add --all
-    just test > "$out/test.txt" 2>&1 || { cat "$out/test.txt" >&2; fail "just test ran a slow test"; }
+    just test > "$out/test.txt" 2>&1 || { cat "$out/test.txt" >&2; fail "just test failed, so it ran a slow test or couldn't run"; }
     grep --quiet --extended-regexp '2 tests skipped via profile\.default\.default-filter' "$out/test.txt" \
       || { cat "$out/test.txt" >&2; fail "just test doesn't count the slow tests as skipped"; }
     if just test-slow > "$out/slow.txt" 2>&1; then
