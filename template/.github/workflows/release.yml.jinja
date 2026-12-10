@@ -180,7 +180,7 @@ jobs:
             echo "releases=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         if: steps.releases.outputs.releases == 'true'
         with:
           tool: just@1.59.0
@@ -268,7 +268,7 @@ jobs:
       # tag, `git push origin :refs/tags/vX.Y.Z`, and merge the fix from a `release-plz-` branch,
       # which releases that version; or merge the fix, move the tag to its commit,
       # `git push --force origin <commit>:refs/tags/vX.Y.Z`, and re-run that commit's workflow.
-      - uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         if: steps.releases.outputs.releases != 'true' && (steps.tag.outputs.tag != '' || (steps.release-plz.outputs.releases != '' && steps.release-plz.outputs.releases != '[]'))
         with:
           tool: just@1.59.0
@@ -554,7 +554,7 @@ jobs:
       - name: Install the pinned toolchain
         run: rustup toolchain install
 
-      - uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: just@1.59.0,cargo-about@0.9.3
 {%- endraw %}
@@ -777,7 +777,7 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      - uses: taiki-e/install-action@ab49d3c64680143e184118bed66a46419fc15519 # v2.90.5
+      - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
           tool: just@1.59.0
 
