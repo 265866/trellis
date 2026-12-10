@@ -19,7 +19,7 @@ need admin rights on the repository or the release token, so `just ci` leaves th
 | `crates/{{ crate_name }}` | The library. |
 {%- else %}
 | `crates/{{ crate_name }}` | The {{ 'service' if kind == 'service' else 'program' }}: `main.rs` starts it and wires the parts together. No logic that a test would want to call.
-{%- if kind == 'service' %} `{{ project_name }} --version` prints the version line and exits 0 without starting the service, since CI's `Container image` job runs the image that way.
+{%- if kind == 'service' %} `{{ project_name }} --version` prints the version line and exits 0 without starting the service, since CI's `Run the image` jobs run the image that way.
 {%- else %} `{{ project_name }} --version` prints the version line and exits 0.
 {%- endif %} `tests/command_line.rs` runs the built binary and checks it. |
 | `crates/{{ crate_name }}_core` | The logic. A crate of its own keeps the binary's command-line and runtime dependencies out of it, lets `just docs` check the doc comments of both crates, and gives `internal_dependencies` its first edge: the binary depends on the logic, never the reverse. |
@@ -66,7 +66,8 @@ Install these first:
 - [rustup](https://rustup.rs/), [cargo-binstall](https://github.com/cargo-bins/cargo-binstall),
   [uv](https://docs.astral.sh/uv/), and [Go](https://go.dev/dl/) for actionlint.
 - [shellcheck](https://www.shellcheck.net/) 0.11.0, which actionlint runs on the workflows'
-  scripts and `just policy` on a deploy kit's.
+  scripts and `just policy` on a deploy kit's. `just policy` refuses any other version, since
+  another can report a finding under another code.
 {%- if web_ui %}
 - [Bun](https://bun.com/) 1.4.4, the version CI and the {{ 'image' if kind == 'service' else 'release' }} build the web UI with.
 {%- endif %}

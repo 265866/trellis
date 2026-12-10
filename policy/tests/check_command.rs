@@ -3083,6 +3083,49 @@ fn a_deploy_kit_without_shellcheck_fails() {
     );
 }
 
+/// Another shellcheck version can report a finding under another code, so the check refuses to
+/// run with any version but its own rather than pass or fail a kit by the version installed. An
+/// old shellcheck is faked by a shell script named `shellcheck` early on `PATH`, which Windows
+/// can't run in place of `shellcheck.exe`, so the test runs on Linux and macOS only.
+#[cfg(unix)]
+#[test]
+fn a_deploy_kit_with_another_shellcheck_version_fails() {
+    use std::fs::Permissions;
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let project = Project::new();
+    project.write("deploy/install.sh", "#!/bin/sh\necho installed\n");
+    let tools = TempDir::new().expect("the temporary directory should be created");
+    let old = tools.path().join("shellcheck");
+    fs::write(
+        &old,
+        "#!/bin/sh\necho 'ShellCheck - shell script analysis tool'\necho 'version: 0.10.0'\n",
+    )
+    .expect("the script should be written");
+    fs::set_permissions(&old, Permissions::from_mode(0o755))
+        .expect("the script should be made executable");
+    let path = env::var_os("PATH").expect("the tests run with a PATH");
+    let mut paths = vec![tools.path().to_owned()];
+    paths.extend(env::split_paths(&path));
+    let output = Command::new(env!("CARGO_BIN_EXE_trellis-policy"))
+        .arg("check")
+        .current_dir(project.path())
+        .env(
+            "PATH",
+            env::join_paths(paths).expect("the paths should join"),
+        )
+        .env_remove("GITHUB_ACTIONS")
+        .output()
+        .expect("trellis-policy should run");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(output.status.code(), Some(2), "{stdout}");
+    assert!(
+        stdout.contains("[deploy_scripts] the check couldn't run")
+            && stdout.contains("needs shellcheck 0.11.0, but the shellcheck on the PATH is 0.10.0"),
+        "{stdout}"
+    );
+}
+
 /// A file a deploy script sources is shellchecked too, though no name or `#!` line marks it as a
 /// script, and its findings and directives are reported at it.
 #[test]

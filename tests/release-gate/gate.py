@@ -20,13 +20,14 @@ write. This checks in <project> that both release routes run it:
   push that creates the branch, which `CREATED`, bound to `github.event.created`, tells it.
   In a project whose release job reads the tag, a second check runs after release-plz whenever
   release-plz released or a tag is left to publish and the first check didn't run; the test
-  evaluates both checks' conditions against those outputs. Each check installs just before it,
-  neither may continue on an error, every other job needs the release job, and none runs when
-  it fails, so nothing publishes first. The finding step's own script, run as GitHub runs it in a
-  git repository with a stand-in `gh`, finds a merged `release-plz-` branch from either answer
-  and only that, and the tag where the project reads one, asks for this repository's commit and
-  the subject's pull request, and fails when either call of `gh` does, so an error never skips
-  the check.
+  evaluates both checks' conditions against those outputs. Each check installs before it just
+  and the shellcheck CI's quick job installs, which the checker runs on a deploy kit's scripts and
+  which the runner's own may not match. Neither may continue on an error, every other job needs
+  the release job, and none runs when it fails, so nothing publishes first. The finding step's
+  own script, run as GitHub runs it in a git repository with a stand-in `gh`, finds a merged
+  `release-plz-` branch from either answer and only that, and the tag where the project reads
+  one, asks for this repository's commit and the subject's pull request, and fails when either
+  call of `gh` does, so an error never skips the check.
 - release-plz.toml releases only those pushes: its `pr_branch_prefix` is the default,
   `release-plz-`, and it sets `release_always = false`.
 
@@ -97,17 +98,25 @@ def needs(job):
     return [value] if isinstance(value, str) else list(value)
 
 
-def is_just_install(step):
-    """Whether `step` installs just."""
-    return str(step.get("uses", "")).startswith("taiki-e/install-action@") and "just@" in str(
-        step.get("with", {}).get("tool", "")
-    )
+def installed(step):
+    """The tools `step` installs, such as `just@1.59.0`, or none if it isn't an install step."""
+    if not str(step.get("uses", "")).startswith("taiki-e/install-action@"):
+        return []
+    return [tool.strip() for tool in str(step.get("with", {}).get("tool", "")).split(",")]
+
+
+def ci_shellcheck():
+    """The `shellcheck@<version>` CI's quick job installs, or None."""
+    steps = load("ci.yml")["jobs"]["quick"]["steps"]
+    pins = [tool for step in steps for tool in installed(step) if tool.startswith("shellcheck@")]
+    return pins[0] if len(pins) == 1 else None
 
 
 def check_strict_step(steps, name, condition, after):
     """Checks that `steps` run `just policy-release` in exactly one step named `name`, under
-    `if: condition`, not continuing on an error, after the step at index `after`, with just
-    installed before it whenever it runs. Returns its index, or None."""
+    `if: condition`, not continuing on an error, after the step at index `after`, with just and
+    the shellcheck version CI's quick job installs installed before it whenever it runs. Returns
+    its index, or None."""
     strict = index_of(steps, lambda step: step.get("name") == name)
     if strict is None or steps[strict].get("run") != STRICT:
         problems.append(f"release.yml's release job has no single step `{name}` that runs `{STRICT}`")
@@ -120,11 +129,22 @@ def check_strict_step(steps, name, condition, after):
         )
     if after is None or strict < after:
         problems.append(f"release.yml runs `{name}` before the step it must follow")
-    installed = any(
-        is_just_install(step) and step.get("if") in (None, condition) for step in steps[:strict]
-    )
-    if not installed:
+    before = [
+        tool
+        for step in steps[:strict]
+        if step.get("if") in (None, condition)
+        for tool in installed(step)
+    ]
+    if not any(tool.startswith("just@") for tool in before):
         problems.append(f"release.yml doesn't install just before `{name}` whenever it runs it")
+    shellcheck = ci_shellcheck()
+    if shellcheck is None:
+        problems.append("ci.yml's quick job doesn't install one shellcheck version")
+    elif shellcheck not in before:
+        problems.append(
+            f"release.yml doesn't install {shellcheck}, as CI does, before `{name}` whenever it "
+            "runs it, so the release checks the deploy kit with another shellcheck than CI"
+        )
     return strict
 
 

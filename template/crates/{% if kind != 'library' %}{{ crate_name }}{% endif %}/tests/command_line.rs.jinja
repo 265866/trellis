@@ -17,7 +17,7 @@ fn version_prints_the_version_line_and_succeeds() {
     assert!(
         output.status.success(),
 {%- if kind == 'service' %}
-        "CI's Container image job runs the image with `--version` and needs exit 0: {output:?}"
+        "CI's Run the image jobs run the image with `--version` and need exit 0: {output:?}"
 {%- else %}
         "`--version` should exit 0: {output:?}"
 {%- endif %}
