@@ -6,7 +6,7 @@ part lists what a project's owner must do around the update: a rule that can fla
 a setting to change, or a step to do by hand. [CONTRIBUTING.md](CONTRIBUTING.md#release-trellis)
 has the versioning rule.
 
-## Unreleased
+## v0.23.0
 
 ### Action required in projects
 
@@ -16,6 +16,23 @@ has the versioning rule.
   stops with an error that names both versions when the shellcheck on the `PATH` is any other.
   CI already installs 0.11.0. On a machine with a deploy kit, install the version the Set up
   section of `CONTRIBUTING.md` names. A project without a kit runs no shellcheck and needs none.
+
+### Added
+
+- **Slow tests that stay out of every run and still run.** `#[ignore]` fails `just dylint`, so a
+  test too slow for every run had no sanctioned place. A test in a module named `slow` now is
+  one: `default-filter` in `.config/nextest.toml` leaves it out of `just test` and CI's usual
+  runs, and nextest counts it as skipped. `just test-slow` runs those tests alone, with no time
+  limit. The new Slow tests workflow runs CI with them every Monday, and when started by hand,
+  but only when a Rust file declares a module named `slow`. CI runs inside that workflow's run,
+  so a failure fails it and GitHub reports it. A test gated on an environment variable to keep it
+  out of `just test` can move into a `slow` module instead.
+- **A Windows installer that requires administrator rights.** The installer can install for every
+  user, under Program Files, when `release/installer-custom.iss` sets
+  `#define PrivilegesRequired "admin"`, as `CloseApplications` and `SetupMutex` already could be
+  set. By default it still installs for the current user alone. `docs/maintaining.md` says what an
+  admin installer changes. An existing project's custom file keeps its old comment, which names
+  only the two older defines.
 
 ### Fixed
 
@@ -32,6 +49,12 @@ has the versioning rule.
   command, and a private image's page didn't say to sign in to `ghcr.io` first. It now runs the
   digest with `--version`, says to sign in first when the image is private, and points to
   `docs/install.md` for running the service.
+- **Windows CI installs its tools on runners without `unzip`.** Some Windows runner images ship
+  without `unzip`, which `taiki-e/install-action` 2.90.5 needed to unpack just, so a Windows job
+  failed at random before any check ran. The workflows now pin 2.90.19, which falls back to `7z`.
+- **The checker no longer builds with a serde_json that has advisories.** `trellis-policy` builds
+  from trellis's lockfile, which moves from serde_json 1.0.154, with RUSTSEC-2026-0649, -0650 and
+  -0659, to 1.0.157, and off the yanked serde 1.0.229.
 
 ## v0.22.0
 
