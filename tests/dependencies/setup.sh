@@ -23,8 +23,8 @@ dependencies='[workspace.dependencies]
 anyhow = "=1.0.104"
 clap = "=4.6.8"
 futures = "=0.3.34"
-serde = { version = "=1.0.229", features = ["derive"] }
-serde_json = "=1.0.154"
+serde = { version = "=1.0.230", features = ["derive"] }
+serde_json = "=1.0.157"
 thiserror = "=2.0.21"
 tokio = { version = "=1.54.1", features = ["rt-multi-thread", "time"] }
 tracing = "=0.1.44"'
@@ -41,7 +41,7 @@ cargo add --quiet --package demo_binary anyhow clap futures tokio tracing
 # The proc-macro crates their parents don't pin exactly, held at the versions whose output
 # `trusted_macro_crates` in the template's `dylint.toml` was read at, and at the version whose
 # `#[tracing::instrument]` tests/dependencies/violations.sh checks is rejected.
-cargo update --quiet --package serde_derive --precise 1.0.229
+cargo update --quiet --package serde_derive --precise 1.0.230
 cargo update --quiet --package tracing-attributes --precise 0.1.31
 
 cat >$core/src/lib.rs <<'EOF'
