@@ -6,6 +6,19 @@ part lists what a project's owner must do around the update: a rule that can fla
 a setting to change, or a step to do by hand. [CONTRIBUTING.md](CONTRIBUTING.md#release-trellis)
 has the versioning rule.
 
+## Unreleased
+
+### Fixed
+
+- **A deploy kit's check no longer reruns shellcheck once per directive.** To find whether a
+  `# shellcheck disable` hides more than its line, the check reran shellcheck over the whole kit
+  once for each finding a directive hid. On a kit of 11 scripts sourcing a 4,400-line library,
+  with about 40 directives, that was about 40 runs: 28 CPU-minutes, longer than CI's 20-minute
+  quick job allows. A directive right above its finding's own line, where shellcheck reads it, now
+  needs no rerun, so such a kit costs three runs, which go at once. On that kit `just policy`
+  took 46 seconds on four CPUs. Directives elsewhere are checked as before, with the same
+  results, so nothing passes or fails that didn't.
+
 ## v0.23.0
 
 ### Action required in projects
