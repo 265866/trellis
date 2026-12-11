@@ -41,6 +41,19 @@ const INSTALL_REMEDY: &str = "Install the shellcheck version the Set up section 
 /// directive silences one passes with one version and fails with the other.
 const SHELLCHECK_VERSION: &str = "0.11.0";
 
+/// The setting added to each `disable` directive in a run of its own. shellcheck doesn't know
+/// the key, so it reports SC1107 at the directive's line wherever it reads the
+/// directive, and nowhere it doesn't, such as in a heredoc or a string.
+const READ_MARKER: &str = "trellis-read=1";
+
+/// SC1107, the code shellcheck reports for a directive key it doesn't know.
+const UNKNOWN_KEY: u32 = 1107;
+
+/// The codes a directive silences away from its own command: SC2120 on a function silences SC2119
+/// at its calls, and SC2262 on an alias silences SC2263 where it's used, in any file. A directive
+/// for one of them is always found by probing.
+const CODES_SILENCED_ELSEWHERE: [u32; 4] = [2119, 2120, 2262, 2263];
+
 /// The directory of the deploy kit that holds `path`, relative to the root with `/` separators,
 /// with its `/`: `deploy/` for a file under the root `deploy/`, `crates/<crate>/deploy/` for one
 /// under a crate's, or `None` for any other file. `<crate>` is a single directory, which
@@ -83,7 +96,11 @@ fn kit_at(path: &str, start: usize) -> Option<&str> {
 /// or a sourced file included, so the check measures what each directive hides: it runs
 /// shellcheck a second time with every `disable` taken out, and a finding that only that run
 /// reports fails when a directive closer to it would silence it, as [`Kit::closer_directives`]
-/// finds by asking shellcheck. [`directive_problems`] says which other directives are violations.
+/// finds by asking shellcheck. A finding whose directive sits right above its own line, where
+/// a third run, with [`READ_MARKER`] in each directive, shows shellcheck reads it, needs no
+/// asking, as [`Kit::hidden_right_above`] says, so a kit whose directives all sit right above
+/// their findings costs three runs, which go at once.
+/// [`directive_problems`] says which other directives are violations.
 /// A symbolic link in a kit is one too, since the kit's files are what review read, and so is a
 /// file that sources a kit file by its absolute path in the checkout, which shellcheck would read
 /// there instead of in the copy.
@@ -144,18 +161,22 @@ pub(crate) fn check(workspace: &Workspace) -> Result<Vec<Violation>, PolicyError
 
 /// A violation for each finding in `unsilenced`, the run with every `disable` taken out, that the
 /// run as written, `reported`, doesn't report, when a directive closer to it would silence it.
-/// Up to `width` groups of findings, those of one code in one file, are probed at once.
+/// A finding hidden by a directive right above its own line, as [`Kit::hidden_right_above`] finds
+/// from `read`, needs no probe. Up to `width` groups of the others, those of one code in one file,
+/// are probed at once.
 fn hidden_too_far(
     kit: &Kit,
     reported: &BTreeSet<Finding>,
     unsilenced: &BTreeSet<Finding>,
+    read: &ReadDirectives,
     width: usize,
 ) -> Result<Vec<Violation>, PolicyError> {
     let mut violations = Vec::new();
     let mut groups: BTreeMap<(&str, u32), Vec<&Finding>> = BTreeMap::new();
     let newly_reported = kit
         .own(unsilenced)
-        .filter(|finding| !reported.contains(finding));
+        .filter(|finding| !reported.contains(finding))
+        .filter(|finding| !kit.hidden_right_above(finding, read));
     for finding in newly_reported {
         groups
             .entry((finding.file.as_str(), finding.code))
@@ -362,14 +383,14 @@ impl Kit {
                     )
                 })
                 .collect();
-        let reported = self.shellcheck(|_, text| text.to_owned())?;
         let disables = self.texts.values().any(|text| text.contains("disable="));
-        let unsilenced = if disables {
-            self.shellcheck(|_, text| without_disables(text))?
-        } else {
-            BTreeSet::new()
-        };
-        violations.extend(hidden_too_far(self, &reported, &unsilenced, width)?);
+        let edits: [fn(&str) -> String; 3] = [str::to_owned, without_disables, with_read_markers];
+        let runs = if disables { &edits[..] } else { &edits[..1] };
+        let mut runs = in_parallel(runs, |edit| self.shellcheck(|_, text| edit(text)))?.into_iter();
+        let reported = runs.next().unwrap_or_default();
+        let unsilenced = runs.next().unwrap_or_default();
+        let read = ReadDirectives::of(&runs.next().unwrap_or_default());
+        violations.extend(hidden_too_far(self, &reported, &unsilenced, &read, width)?);
         violations.extend(self.own(&reported).map(Finding::violation));
         Ok(violations)
     }
@@ -513,6 +534,85 @@ impl Kit {
             }
             probed
         })
+    }
+
+    /// Whether probing would find that `hidden`, a finding only the run with every `disable` taken
+    /// out reports, is hidden by a directive right above its own line, so it needs no probe.
+    /// Probing tries that line first, and a probe there joins the comment block that holds the
+    /// directive, so it changes nothing else in the parse. shellcheck takes a directive only before
+    /// an and-or list, where it covers the whole list, or before the first command, where it
+    /// covers the file. So the probe there silences `hidden` when:
+    ///
+    /// - its code isn't one of [`CODES_SILENCED_ELSEWHERE`];
+    /// - its line is the first a probe may go above, by [`probe_lines`];
+    /// - a directive for its code sits among the blank and comment lines right above it, at a line
+    ///   at which `read` shows shellcheck reads a directive;
+    /// - nothing before it on its line can end the line's first list or open a nested one, by
+    ///   [`in_first_list`].
+    fn hidden_right_above(&self, hidden: &Finding, read: &ReadDirectives) -> bool {
+        if CODES_SILENCED_ELSEWHERE.contains(&hidden.code) {
+            return false;
+        }
+        let Some(text) = self.texts.get(&hidden.file) else {
+            return false;
+        };
+        let lines: Vec<&str> = text.lines().collect();
+        let own = hidden.line.saturating_sub(1);
+        if probe_lines(&lines, hidden).first() != Some(&own) {
+            return false;
+        }
+        let directive = (0..own)
+            .rev()
+            .take_while(|&index| is_comment(&lines[index]))
+            .find(|&index| disables_code(lines[index], hidden.code));
+        directive.is_some_and(|index| read.at(&hidden.file, index + 1))
+            && in_first_list(lines[own], hidden.column)
+    }
+}
+
+/// Whether the text of `line` before `column`, counted from 1, holds nothing that can end the
+/// line's first and-or list or open another inside it: no `;`, no `&` but in `&&`, no `)` and no
+/// backtick. A line with a tab is read whole, since shellcheck may count a tab as more than one
+/// column.
+fn in_first_list(line: &str, column: usize) -> bool {
+    let before = if line.contains('\t') {
+        line
+    } else {
+        line.char_indices()
+            .nth(column.saturating_sub(1))
+            .map_or(line, |(at, _)| &line[..at])
+    };
+    !before.contains([';', ')', '`']) && !before.replace("&&", "").contains('&')
+}
+
+/// Where shellcheck read a directive in the run with [`READ_MARKER`] in every `disable` directive:
+/// where it reported SC1107, a key it doesn't know. A key a kit file sets that shellcheck doesn't
+/// know marks its line too, and is a violation of its own.
+struct ReadDirectives {
+    /// Each file, relative to the root, mapped to the lines, counted from 1, that hold one.
+    lines: BTreeMap<String, BTreeSet<usize>>,
+}
+
+impl ReadDirectives {
+    /// Where the SC1107 findings in `found` are.
+    fn of(found: &BTreeSet<Finding>) -> Self {
+        let mut lines: BTreeMap<String, BTreeSet<usize>> = BTreeMap::new();
+        for finding in found {
+            if finding.code == UNKNOWN_KEY {
+                lines
+                    .entry(finding.file.clone())
+                    .or_default()
+                    .insert(finding.line);
+            }
+        }
+        Self { lines }
+    }
+
+    /// Whether shellcheck read a directive at `line`, counted from 1, of `file`.
+    fn at(&self, file: &str, line: usize) -> bool {
+        self.lines
+            .get(file)
+            .is_some_and(|lines| lines.contains(&line))
     }
 }
 
@@ -836,6 +936,18 @@ fn normalized(path: &str) -> Option<String> {
 /// which shellcheck takes and which names no check, and every other byte kept, so the lines keep
 /// their numbers and nothing else in them changes.
 fn without_disables(text: &str) -> String {
+    with_disables_as(text, |_| "SC0000".to_owned())
+}
+
+/// `text` with [`READ_MARKER`] after the codes of every shellcheck directive's `disable` settings,
+/// and every other byte kept, so the lines keep their numbers.
+fn with_read_markers(text: &str) -> String {
+    with_disables_as(text, |codes| format!("{codes} {READ_MARKER}"))
+}
+
+/// `text` with the codes of every shellcheck directive's `disable` settings replaced with what
+/// `edit` makes of them, and every other byte kept.
+fn with_disables_as(text: &str, edit: impl Fn(&str) -> String) -> String {
     let mut edited = String::with_capacity(text.len());
     for line in text.split_inclusive('\n') {
         let Some(directive) = Directive::of(line) else {
@@ -851,7 +963,8 @@ fn without_disables(text: &str) -> String {
         for setting in line[start..settings_end].split_inclusive(char::is_whitespace) {
             if let Some(value) = setting.strip_prefix("disable=") {
                 let codes = value.trim_end_matches(char::is_whitespace);
-                edited.push_str("disable=SC0000");
+                edited.push_str("disable=");
+                edited.push_str(&edit(codes));
                 edited.push_str(&value[codes.len()..]);
             } else {
                 edited.push_str(setting);
@@ -1113,6 +1226,28 @@ mod tests {
     }
 
     #[test]
+    fn a_finding_is_in_its_line_s_first_list_until_a_separator_comes_before_it() {
+        for (line, column) in [
+            ("rm $1", 4),
+            ("  true && rm $1 || echo \"$2\"", 14),
+            ("ls | grep $1", 11),
+            ("é rm $1", 6),
+            ("rm $1; true", 4),
+        ] {
+            assert!(in_first_list(line, column), "{line:?} at {column}");
+        }
+        for (line, column) in [
+            ("true; rm $1", 10),
+            ("sleep 1 & rm $1", 14),
+            ("echo $(date) $1", 14),
+            ("echo `date` $1", 13),
+            ("\trm $1; true", 5),
+        ] {
+            assert!(!in_first_list(line, column), "{line:?} at {column}");
+        }
+    }
+
+    #[test]
     fn the_version_comes_from_its_line() {
         let report = "ShellCheck - shell script analysis tool\nversion: 0.11.0\n\
                       license: GNU General Public License, version 3\n";
@@ -1354,7 +1489,7 @@ mod tests {
     }
 
     #[test]
-    fn disables_name_no_check_and_every_other_byte_stays() {
+    fn disables_are_neutralised_or_marked_and_every_other_byte_stays() {
         let script = "#!/bin/sh\n# shellcheck disable=SC2086 # r\nrm $a\n\
                       # shellcheck disable=SC1091,2046 source=lib.sh # r\n. ./lib.sh\n\
                       echo \"\n# shellcheck disable=SC2086 # \" && rm $b\n";
@@ -1363,6 +1498,12 @@ mod tests {
             "#!/bin/sh\n# shellcheck disable=SC0000 # r\nrm $a\n\
              # shellcheck disable=SC0000 source=lib.sh # r\n. ./lib.sh\n\
              echo \"\n# shellcheck disable=SC0000 # \" && rm $b\n"
+        );
+        assert_eq!(
+            with_read_markers(script),
+            "#!/bin/sh\n# shellcheck disable=SC2086 trellis-read=1 # r\nrm $a\n\
+             # shellcheck disable=SC1091,2046 trellis-read=1 source=lib.sh # r\n. ./lib.sh\n\
+             echo \"\n# shellcheck disable=SC2086 trellis-read=1 # \" && rm $b\n"
         );
     }
 

@@ -3126,6 +3126,76 @@ fn a_deploy_kit_with_another_shellcheck_version_fails() {
     );
 }
 
+/// A kit whose directives all sit right above the findings they hide, in a script and in a file it
+/// sources, runs shellcheck three times, as written, with every `disable` taken out and with a
+/// marker in each directive, and probes nothing. A directive that hides more than its line is
+/// still probed, and fails. shellcheck is counted by a shell script named `shellcheck` early on
+/// `PATH`, which Windows can't run in place of `shellcheck.exe`, so the test runs on Linux and
+/// macOS only.
+#[cfg(unix)]
+#[test]
+fn directives_right_above_their_findings_need_no_probe() {
+    use std::fs::Permissions;
+    use std::os::unix::fs::PermissionsExt as _;
+
+    let path = env::var_os("PATH").expect("the tests run with a PATH");
+    let real = env::split_paths(&path)
+        .map(|directory| directory.join("shellcheck"))
+        .find(|candidate| candidate.is_file())
+        .expect("shellcheck should be on the PATH");
+    let tools = TempDir::new().expect("the temporary directory should be created");
+    let runs = tools.path().join("runs");
+    let counter = tools.path().join("shellcheck");
+    fs::write(
+        &counter,
+        format!(
+            "#!/bin/sh\n[ \"$1\" = --version ] || echo run >> '{}'\nexec '{}' \"$@\"\n",
+            runs.display(),
+            real.display()
+        ),
+    )
+    .expect("the script should be written");
+    fs::set_permissions(&counter, Permissions::from_mode(0o755))
+        .expect("the script should be made executable");
+    let mut paths = vec![tools.path().to_owned()];
+    paths.extend(env::split_paths(&path));
+    let path = env::join_paths(paths).expect("the paths should join");
+    let project = Project::new();
+    project.write(
+        "deploy/install.sh",
+        "#!/bin/bash\nset -eu\n# shellcheck source=lib/common\n. \"$(dirname \"$0\")/lib/common\"\n\
+         # shellcheck disable=SC2086 # r\nrm $1\nclean() {\n  # shellcheck disable=SC2086 # r\n\
+         \x20 rm $2 && echo \"$3\"\n}\nclean \"$@\"\n",
+    );
+    project.write(
+        "deploy/lib/common",
+        "# shellcheck disable=SC2034 # r\nUNUSED=1\n",
+    );
+    let check_counting = |script: &str| {
+        fs::write(&runs, "").expect("the count should be reset");
+        project.write("deploy/run.sh", script);
+        let mut command = project.check_command();
+        command.env("PATH", &path);
+        let run = output(command);
+        let count = fs::read_to_string(&runs)
+            .expect("the count should be read")
+            .lines()
+            .count();
+        (run, count)
+    };
+    let (run, count) = check_counting("#!/bin/sh\necho run\n");
+    run.assert_passes();
+    assert_eq!(count, 3, "{run:#?}");
+    let (run, count) = check_counting(
+        "#!/bin/sh\nset -eu\n# shellcheck disable=SC2086 # r\nclean() {\n  rm $1\n}\nclean\n",
+    );
+    run.assert_reports(
+        1,
+        "error: [deploy_scripts] deploy/run.sh: A shellcheck directive hides SC2086 at line 5",
+    );
+    assert!(count > 3, "the directive is probed: {count} runs, {run:#?}");
+}
+
 /// A file a deploy script sources is shellchecked too, though no name or `#!` line marks it as a
 /// script, and its findings and directives are reported at it.
 #[test]
@@ -3294,7 +3364,9 @@ fn a_directive_where_shellcheck_takes_none_closer_passes() {
 
 /// A directive fails when a closer one would silence the finding alone: above a function whose
 /// body holds it, and before the first command, which covers the whole file, above a command
-/// whose quoted text holds an apostrophe, where a lexer could lose track of the quotes.
+/// whose quoted text holds an apostrophe, where a lexer could lose track of the quotes. So it does
+/// above a function though a directive sits right above the finding, when shellcheck doesn't read
+/// that one, in a string, or when it covers only the command before the finding's on its line.
 #[test]
 fn a_directive_where_shellcheck_takes_a_closer_one_fails() {
     for (script, line) in [
@@ -3306,6 +3378,16 @@ fn a_directive_where_shellcheck_takes_a_closer_one_fails() {
             "#!/bin/bash\n# shellcheck disable=SC2086,SC2116 # r\nmsg=\"$(echo \"can't connect\" $1)\"\n\
              echo \"$msg\"\nrm $2\n",
             5,
+        ),
+        (
+            "#!/bin/bash\nset -eu\n# shellcheck disable=SC2086 # r\nclean() {\n  echo \"a\n\
+             # shellcheck disable=SC2086 # in the string\n$(rm $1)\"\n}\n",
+            7,
+        ),
+        (
+            "#!/bin/bash\nset -eu\n# shellcheck disable=SC2086 # r\nclean() {\n  if true; then\n\
+             \x20   # shellcheck disable=SC2086 # r\n    true; rm $1\n  fi\n}\n",
+            7,
         ),
     ] {
         let project = Project::new();
@@ -3396,6 +3478,20 @@ fn a_directive_fails_past_another_for_its_code() {
             .check()
             .assert_reports(1, "but one right above line 4 would silence it there alone");
     }
+}
+
+/// A directive inside a pipeline breaks the parse at the end of its line, which is reported once,
+/// as shellcheck reports it, and not again as a finding the directive hides.
+#[test]
+fn a_parse_error_at_a_directive_is_reported_once() {
+    let project = Project::new();
+    project.write(
+        "deploy/run.sh",
+        "#!/bin/bash\nset -eu\nf() {\n  echo a |\n  # shellcheck disable=SC2086 # r\n  grep $1\n}\n",
+    );
+    let run = project.check();
+    run.assert_reports(1, "[SC1072]");
+    assert!(!run.stdout.contains("hides SC1072"), "{run:#?}");
 }
 
 /// A probe that breaks the parse doesn't count as a closer place, though the broken parse also
