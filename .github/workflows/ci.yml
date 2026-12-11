@@ -34,7 +34,7 @@ jobs:
 
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
-          tool: just@1.59.0,cargo-deny@0.20.2,cargo-shear@1.14.0,typos@1.51.1,taplo@0.10.0,shellcheck@0.11.0,zizmor@1.31.1,lychee@0.24.2
+          tool: just@1.59.0,cargo-deny@0.22.3,cargo-shear@1.14.1,typos@1.53.0,taplo@0.10.0,shellcheck@0.12.0,zizmor@1.33.1,lychee@0.24.2
 
       - name: Install the pinned nightly rustfmt
         run: just install-nightly-rustfmt
@@ -80,7 +80,7 @@ jobs:
 
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
-          tool: just@1.59.0,cargo-nextest@0.9.150,cargo-dylint@6.4.0,dylint-link@6.4.0,shellcheck@0.11.0
+          tool: just@1.59.0,cargo-nextest@0.9.152,cargo-dylint@6.4.0,dylint-link@6.4.0,shellcheck@0.12.0
 
       - run: just lints-lint
       - run: just lints-comments
@@ -282,7 +282,7 @@ jobs:
 
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
-          tool: just@1.59.0,cargo-deny@0.20.2,cargo-shear@1.14.0,typos@1.51.1,taplo@0.10.0,cargo-nextest@0.9.150,cargo-dylint@6.4.0,dylint-link@6.4.0,uv@0.13.8,cargo-about@0.9.3
+          tool: just@1.59.0,cargo-deny@0.22.3,cargo-shear@1.14.1,typos@1.53.0,taplo@0.10.0,cargo-nextest@0.9.152,cargo-dylint@6.4.0,dylint-link@6.4.0,uv@0.13.13,cargo-about@0.9.3
 
       - name: Install the pinned toolchains
         run: |
@@ -303,7 +303,7 @@ jobs:
 
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
-          tool: just@1.59.0,cargo-deny@0.20.2,cargo-shear@1.14.0,typos@1.51.1,taplo@0.10.0,shellcheck@0.11.0,zizmor@1.31.1,lychee@0.24.2,uv@0.13.8,cargo-about@0.9.3,cargo-nextest@0.9.150
+          tool: just@1.59.0,cargo-deny@0.22.3,cargo-shear@1.14.1,typos@1.53.0,taplo@0.10.0,shellcheck@0.12.0,zizmor@1.33.1,lychee@0.24.2,uv@0.13.13,cargo-about@0.9.3,cargo-nextest@0.9.152
 
       - name: Install the pinned toolchains
         run: |
@@ -345,7 +345,7 @@ jobs:
 
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
-          tool: just@1.59.0,uv@0.13.8
+          tool: just@1.59.0,uv@0.13.13
 
       - name: Install the pinned toolchain
         shell: bash
@@ -408,7 +408,7 @@ jobs:
 
       - uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2.90.19
         with:
-          tool: just@1.59.0,uv@0.13.8,cargo-about@0.9.3
+          tool: just@1.59.0,uv@0.13.13,cargo-about@0.9.3
 
       - name: Install the pinned toolchain
         run: rustup toolchain install
