@@ -5,7 +5,7 @@
 # The build stages run on the builder's own platform and cross-compile for the image's, so one
 # runner builds every architecture without emulating one; the final stage only copies files{% if image.packages %},
 # apart from the apt install, which runs on the image's platform, under QEMU for another{% endif %}.
-FROM --platform=$BUILDPLATFORM docker.io/library/rust:slim-trixie@sha256:6f14b2b4b278ec0d50aa1d69541c304ce0f95e0f6268487aa9924af1c2e9aebe AS build
+FROM --platform=$BUILDPLATFORM docker.io/library/rust:slim-trixie@sha256:bdf548b9314415469f081d13981d641e7720fb716ca288af2006993cdf8fd819 AS build
 ARG BUILDARCH
 ARG TARGETARCH
 WORKDIR /src
@@ -96,7 +96,7 @@ RUN bun run build
 # and working directory. A binary that runs on one runs the same on the other. The packages are
 # Debian's newest when the image builds, so the release workflow rebuilds the latest release's
 # image when Debian updates them.
-FROM docker.io/library/debian:trixie-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
+FROM docker.io/library/debian:trixie-slim@sha256:353279db7fe205451ab3aaf24621c31ce51c344b72fc8a1e9e8003dc03833747
 RUN export DEBIAN_FRONTEND=noninteractive \
     && apt-get update \
     && apt-get full-upgrade --yes \
@@ -112,7 +112,7 @@ USER 65532
 WORKDIR /home/nonroot
 {%- else %}
 
-FROM gcr.io/distroless/cc-debian13:nonroot@sha256:532c7a94f9e96ba9db75eb9388f4227751131c7cb0a411d1a8521af4096135de
+FROM gcr.io/distroless/cc-debian13:nonroot@sha256:147226966a55b5d45e282d5c504872f2b0abcc2ef2a3a7eba44f8e175f872bdd
 {%- endif %}
 LABEL org.opencontainers.image.source="https://github.com/{{ github_owner }}/{{ project_name }}" \
       org.opencontainers.image.description="{{ description | replace('\\', '\\\\') | replace('"', '\\"') | replace('$', '\\$') }}"
