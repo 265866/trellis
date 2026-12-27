@@ -191,6 +191,25 @@ web_ui:
     or `--data interface=web` if the web UI is what a person sees first.
     {%- endif -%}
 
+# The default is `none` because an update answers a new question with its default, and leaves
+# `crates/` alone: with `pergola`, a project whose app doesn't use it would get rules that say it
+# does.
+web_library:
+  type: str
+  help: >-
+    What the web UI starts from. Pergola (https://github.com/265866/pergola) is a React library of
+    dashboard parts with a dark and a light theme: the app starts with its frame, one page and a
+    place for the project's colors, and `AGENTS.md` tells coding agents to build with it.
+  choices:
+    "none: an empty page in TypeScript": none
+    "pergola: a dashboard in React": pergola
+  default: none
+  when: "{{ web_ui }}"
+  # Copier runs this even when it doesn't ask, so a `--data` answer can't reach a project without a
+  # web UI. It also drops a stored `pergola` when `web_ui` is turned off.
+  validator: >-
+    {% if web_library != 'none' and not web_ui %}Only a project with a web UI takes a web library.{% endif %}
+
 # After `kind` and `web_ui`, which its default reads: on a copy, Copier renders a default when it
 # asks the question. Copier stores a multiselect answer in the order of its choices, whatever order
 # it was given in, so the primary interface is a question of its own.

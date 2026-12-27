@@ -1,0 +1,15 @@
+import { AppShell, EmptyState, IconLayout, type NavItem, Page, PergolaProvider } from "pergola";
+
+const NAV: NavItem[] = [{ label: "Overview", href: "/", icon: <IconLayout /> }];
+
+export function App() {
+    return (
+        <PergolaProvider>
+            <AppShell brand="{{ project_name }}" nav={NAV} currentPath="/">
+                <Page title="Overview">
+                    <EmptyState title="It works">This page is in src/app.tsx.</EmptyState>
+                </Page>
+            </AppShell>
+        </PergolaProvider>
+    );
+}
