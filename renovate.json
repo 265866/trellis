@@ -95,7 +95,7 @@
       ],
       "groupName": "Bun",
       "prBodyNotes": [
-        "Before merging, move the web UI starter's packages in its `package.json.jinja` and regenerate its `bun.lock.jinja` with this Bun, as \"Update pinned versions\" in CONTRIBUTING.md says."
+        "Before merging, move each web UI starter's packages in its `package.json.jinja` and regenerate its `bun.lock.jinja` with this Bun, as \"Update pinned versions\" in CONTRIBUTING.md says."
       ]
     },
     {

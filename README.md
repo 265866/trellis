@@ -47,7 +47,8 @@ uvx copier@9.19.1 copy https://github.com/265866/trellis.git my-project
 
 It asks for a name, a description, what the project ships (a binary, a container service or a
 library), whether the repository is public or private, the platforms and processors, whether a
-binary or service has a web UI built with Bun, what a person who uses it sees first and what else
+binary or service has a web UI built with Bun, and whether that UI starts from
+[Pergola](https://github.com/265866/pergola)'s React parts, what a person who uses it sees first and what else
 (a web app, a desktop app, a terminal app, a command-line tool or a service), what a binary's
 builds need, what a service's image adds, and a license, then prints the next steps. Commit the
 project, install the tools that the generated `CONTRIBUTING.md` lists, and run every check:

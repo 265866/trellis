@@ -1,3 +1,19 @@
 # Working on {{ project_name }}
 
 See [CONTRIBUTING.md](CONTRIBUTING.md).
+{%- if web_library == 'pergola' %}
+
+## The web UI
+
+`crates/{{ crate_name }}/web` is built with [Pergola](https://github.com/265866/pergola), a library
+of React parts. After `just web-install`, its `README.md` and the types of every part are in
+`crates/{{ crate_name }}/web/node_modules/pergola`.
+
+- Build each page from Pergola's parts, and write one of your own only where it has none.
+- For what you write, take every color, size and space from Pergola's `--pg-` variables. Set only
+  the colors in `src/app.css`.
+- Don't style a part's `pg-` classes or copy a part to change it. When a part can't do what a page
+  needs, say so in the pull request: the part changes in Pergola.
+- Keep scripts and styles in files. The build then works under the policy
+  `Content-Security-Policy: default-src 'self'`.
+{%- endif %}

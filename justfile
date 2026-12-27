@@ -329,7 +329,7 @@ pins:
         "$version" "$(grep "^${crate%_impl}@" <<< "$pinned" | cut -d@ -f2)"
     done
     # Every file git has or would add is scanned but these: CHANGELOG.md names old versions, and
-    # policy/ and the web starter's lockfile hold npm package keys, which aren't pins.
+    # policy/ and the web starters' lockfiles hold npm package keys, which aren't pins.
     scan=(. ':!CHANGELOG.md' ':!policy/' ':!*bun.lock.jinja')
     errors=$(mktemp)
     # Overrides each setting that changes what git grep prints, or stops it, and reads every file
@@ -491,7 +491,7 @@ lints-test:
 
 # Runs `template` for each kind, then `shapes`, `outlines`, `release-gate`, `dependencies`, `update`
 # and the extras checks.
-templates: (template "binary") (template "binary" "ci" "false" "false" "" "false" "desktop") (template "binary" "ci" "false" "false" "" "false" "terminal") (template "binary" "ci" "false" "true" "" "false" "web,cli") (template "service") (template "service" "ci" "false" "true") (template "library") (template "library" "ci" "true") shapes outlines release-gate dependencies update build-extras image-extras release-extras slow-tests checker-install
+templates: (template "binary") (template "binary" "ci" "false" "false" "" "false" "desktop") (template "binary" "ci" "false" "false" "" "false" "terminal") (template "binary" "ci" "false" "true" "" "false" "web,cli") (template "service") (template "service" "ci" "false" "true") (template "binary" "ci" "false" "true" "" "false" "" "pergola") (template "service" "ci" "false" "true" "" "false" "" "pergola") (template "library") (template "library" "ci" "true") shapes outlines release-gate dependencies update build-extras image-extras release-extras slow-tests checker-install
 
 # Checks that every exclusion in copier.yml renders with only the answers an older trellis asked,
 # as Copier renders them when a project updates from it. Then copies the working tree into a
@@ -804,7 +804,8 @@ update:
 # the lints and checker from this checkout, and runs `recipes` in it, `ci` by default. `true` as
 # `publish` makes a library a published one, and `true` as `web` gives a binary or service a web UI.
 # `interfaces`, such as `desktop` or `web,cli`, answers `interface` with the first and
-# `other_interfaces` with the rest, in place of their defaults. After `ci`,
+# `other_interfaces` with the rest, in place of their defaults. `pergola` as `web_library` starts the
+# web UI from Pergola, whose fonts, theme script and notices must ship with it. After `ci`,
 # `just policy-release` must fail on the README outline's prompts. After `ci`, a binary on Linux
 # runs its release build's steps for this machine's target, whose archive must hold
 # the program, its license files and notices, and a web UI's build and notices only when it has
@@ -827,7 +828,7 @@ update:
 # that target, as a project's CI does for the target a release ships.
 #
 # Generates a project of one kind and runs its checks.
-template kind recipes="ci" publish="false" web="false" target="" installer="false" interfaces="":
+template kind recipes="ci" publish="false" web="false" target="" installer="false" interfaces="" web_library="none":
     #!/usr/bin/env bash
     set -euo pipefail
     trellis="{{ replace(justfile_directory(), '\', '/') }}"
@@ -859,7 +860,7 @@ template kind recipes="ci" publish="false" web="false" target="" installer="fals
       --data kind={{ kind }} \
       --data trellis_path="$trellis" \
       $( [ "{{ publish }}" = true ] && echo "--data publish_crate=true --data license=MIT" ) \
-      $( [ "{{ web }}" = true ] && echo "--data web_ui=true" ) \
+      $( [ "{{ web }}" = true ] && echo "--data web_ui=true --data web_library={{ web_library }}" ) \
       ${installer_answer:+--data "$installer_answer"} \
       ${interface_answer:+--data "$interface_answer"} ${others_answer:+--data "$others_answer"} \
       "$trellis" "$project"
@@ -1065,6 +1066,23 @@ template kind recipes="ci" publish="false" web="false" target="" installer="fals
       if [ "$(uname -s)" = Linux ]; then just stale-licenses; fi
       echo "just notices passed a web-licenses.toml entry for its package alone and ahead of it, and just stale-licenses named it."
     fi
+    # Pergola's fonts and theme script stay files of their own, which index.html and the stylesheet
+    # name, and the notices carry the license of its fonts, which its package.json doesn't state.
+    ships_pergola() {
+      local web=$1 notices=$2 file
+      grep --quiet 'src="./theme-init.js"' "$web/index.html" && [ -s "$web/theme-init.js" ] \
+        || { echo "error: $web lacks Pergola's theme script" >&2; return 1; }
+      grep --only-matching --no-filename 'url([^)]*)' "$web"/*.css | sed 's/^url(//; s/)$//' > "$out/urls.txt"
+      grep --quiet '^\./fonts/.*\.woff2$' "$out/urls.txt" || { echo "error: $web's stylesheet names no font file" >&2; return 1; }
+      while IFS= read -r file; do
+        [ -s "$web/$file" ] || { echo "error: $web's stylesheet names $file, which isn't there" >&2; return 1; }
+      done < "$out/urls.txt"
+      grep --quiet '^pergola [0-9.]*: MIT$' "$notices" && grep --quiet 'SIL OPEN FONT LICENSE' "$notices" \
+        || { echo "error: the web notices lack Pergola or the license of its fonts" >&2; return 1; }
+    }
+    if [[ "{{ recipes }}" = *web-build*notices* ]] && [ "{{ web_library }}" = pergola ]; then
+      ships_pergola "crates/demo_{{ kind }}/web/dist" target/THIRD-PARTY-LICENSES-WEB.txt
+    fi
     if [ "{{ recipes }}" = ci ] && [ "{{ kind }}" = binary ] && [ "$(uname -s)" = Linux ]; then
       # The release build's own steps, run for this machine's target, must archive the program, its
       # license files and notices, and a web UI's build and notices only when it has one.
@@ -1099,6 +1117,9 @@ template kind recipes="ci" publish="false" web="false" target="" installer="fals
           || { echo "error: the release archive's web UI isn't the build" >&2; exit 1; }
         grep --quiet typescript "$out/archive/THIRD-PARTY-LICENSES-WEB.txt" \
           || { echo "error: the release archive's web notices don't list typescript" >&2; exit 1; }
+        if [ "{{ web_library }}" = pergola ]; then
+          ships_pergola "$out/archive/web" "$out/archive/THIRD-PARTY-LICENSES-WEB.txt"
+        fi
       fi
     fi
     if [ "{{ recipes }}" = ci ] && [ "{{ kind }}" = service ] && command -v docker > /dev/null; then
@@ -1120,6 +1141,10 @@ template kind recipes="ci" publish="false" web="false" target="" installer="fals
         grep --quiet 'src="./index-[a-z0-9]*\.js"' "$out/index.html" || { echo "error: the image's web UI isn't the build" >&2; exit 1; }
         docker cp "$container:/usr/share/doc/demo-service/THIRD-PARTY-LICENSES-WEB.txt" "$out/notices.txt"
         grep --quiet typescript "$out/notices.txt" || { echo "error: the image's web notices don't list typescript" >&2; exit 1; }
+        if [ "{{ web_library }}" = pergola ]; then
+          docker cp "$container:/usr/share/demo-service/web" "$out/image-web"
+          ships_pergola "$out/image-web" "$out/notices.txt"
+        fi
         docker image inspect --format '{{{{ json .Config.Env }}' demo-service:dev \
           | grep --quiet '"DEMO_SERVICE_WEB_DIR=/usr/share/demo-service/web"' \
           || { echo "error: the image doesn't name its web UI's directory in DEMO_SERVICE_WEB_DIR" >&2; exit 1; }

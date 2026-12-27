@@ -1,0 +1,19 @@
+{
+    "name": "{{ project_name }}-web",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "build": "bun build ./index.html --outdir dist --production --external '*.woff2' --external ./theme-init.js && cp -R node_modules/pergola/fonts node_modules/pergola/theme-init.js dist",
+        "check": "tsc --noEmit && bun node_modules/pergola/theme-check-cli.ts src/app.css"
+    },
+    "dependencies": {
+        "pergola": "github:265866/pergola#v0.1.4",
+        "react": "19.3.1",
+        "react-dom": "19.3.1"
+    },
+    "devDependencies": {
+        "@types/react": "19.3.4",
+        "@types/react-dom": "19.3.0",
+        "typescript": "7.0.2"
+    }
+}

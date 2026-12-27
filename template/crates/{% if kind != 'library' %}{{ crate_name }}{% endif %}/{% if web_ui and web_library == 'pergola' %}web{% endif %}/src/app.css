@@ -1,0 +1,19 @@
+@import "pergola/layers.css";
+@import "pergola/styles.css";
+@import "pergola/fonts.css";
+
+/*
+ * The app's own colors, which start as Pergola's: in each pair, the first is for light and the
+ * second for dark. The dark page stays pure black. Pergola works out every other shade from
+ * these, and `just web-check` fails when text or an icon is too faint on one.
+ */
+:root {
+    /* The main button, the selected page, switches, links and the focus ring, and what is on them. */
+    --pg-accent: light-dark(#1c1b19, #f5f5f5);
+    --pg-on-accent: light-dark(#ffffff, #000000);
+    /* Counts, tags and information, and what is on them. */
+    --pg-secondary: light-dark(#6a645e, #808080);
+    --pg-on-secondary: light-dark(#ffffff, #000000);
+    /* The page. */
+    --pg-page: light-dark(#ffffff, #000000);
+}
