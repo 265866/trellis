@@ -6,6 +6,24 @@ part lists what a project's owner must do around the update: a rule that can fla
 a setting to change, or a step to do by hand. [CONTRIBUTING.md](CONTRIBUTING.md#release-trellis)
 has the versioning rule.
 
+## Unreleased
+
+### Added
+
+- **A web UI that starts from Pergola.** A new question, `web_library`, asked only with a web UI,
+  takes `none`, the default, or `pergola`. With `pergola`, the app in `crates/<name>/web` starts
+  from [Pergola](https://github.com/265866/pergola)'s React parts: its frame with the project's
+  name, one page, the dark and light themes, and a place in `src/app.css` for the accent,
+  secondary and page colors, which `just web-check` checks for contrast. The build works under
+  `Content-Security-Policy: default-src 'self'`. Pergola's fonts ship with it, and their license
+  is in the web UI's notices. `AGENTS.md` tells coding agents to build with Pergola's parts and
+  variables, and Renovate moves its release tag with the web UI's other packages.
+
+  An update answers `none`, so an existing project with a web UI gets only that line in
+  `.copier-answers.yml`. A project whose app already uses Pergola can add the passage to its
+  `AGENTS.md` and name Pergola in `CONTRIBUTING.md` with
+  `uvx copier update --defaults --data web_library=pergola`, which leaves the app alone.
+
 ## v0.23.1
 
 ### Fixed
