@@ -10,7 +10,7 @@ libraries = [{ path = "lints" }]
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.100"
+rust-version = "1.101"
 repository = "https://github.com/265866/trellis"
 license = "MIT"
 publish = false
